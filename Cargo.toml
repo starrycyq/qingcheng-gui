@@ -1,0 +1,47 @@
+[package]
+name = "qingcheng-gui"
+version = "0.1.0"
+edition = "2024"
+authors = ["QingCheng Team <qingcheng@example.com>"]
+description = "清诚 GUI - 一个轻量、高性能的 Rust GUI 框架"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/qingcheng/qingcheng-gui"
+keywords = ["gui", "ui", "graphics", "opengl", "rust"]
+categories = ["gui", "rendering"]
+rust-version = "1.85"
+
+[workspace]
+members = ["qingcheng-cli"]
+
+[lints.rust]
+dead_code = "warn"
+unused_imports = "warn"
+unused_variables = "warn"
+
+[dependencies]
+# 窗口管理
+winit = "0.30"
+
+# OpenGL上下文管理
+glutin = "0.32"
+glutin-winit = "0.5"
+raw-window-handle = "0.6"
+
+# OpenGL绑定
+glow = "0.16"
+
+# 字体渲染
+fontdue = "0.9"
+
+# 图像处理 (用于图片组件和字体纹理)
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "bmp"] }
+
+# 日志
+log = "0.4"
+env_logger = "0.11"
+
+# 内存布局
+bytemuck = "1.25"
+
+# 文件对话框（跨平台）
+rfd = "0.15"

@@ -1,0 +1,439 @@
+{
+  "components": [
+    {
+      "builders": [
+        "with_shape(shape: BadgeShape)",
+        "with_variant(variant: BadgeVariant)"
+      ],
+      "category": "反馈",
+      "default_size": "自适应",
+      "events": [],
+      "example": "let badge = Badge::new(\"new\", \"NEW\").with_variant(BadgeVariant::Error);",
+      "name": "Badge",
+      "new_signature": "Badge::new(id: &str, text: &str)",
+      "note": "BadgeVariant: Default/Primary/Success/Warning/Error/Info。BadgeShape: Rounded/Pill/Square/Dot"
+    },
+    {
+      "builders": [
+        "on_click(f: F)",
+        "with_disabled(disabled: bool)",
+        "with_icon(icon: &str)",
+        "with_rect(x: f32, y: f32, w: f32, h: f32)",
+        "with_ripple(enable: bool)",
+        "with_style(style: Style)"
+      ],
+      "category": "基础",
+      "default_size": "120x40",
+      "events": [
+        "on_click"
+      ],
+      "example": "let btn = Button::new(\"btn\", \"点我\").with_rect(0.0, 0.0, 120.0, 40.0).on_click(|| println!(\"hi\"));",
+      "name": "Button",
+      "new_signature": "Button::new(id: &str, text: &str)",
+      "note": "默认用 qingcheng_flame() 预设样式，自带涟漪动画"
+    },
+    {
+      "builders": [
+        "checked(checked: bool)",
+        "on_toggle(f: F)",
+        "with_rect(x: f32, y: f32, w: f32, h: f32)"
+      ],
+      "category": "基础",
+      "default_size": "自适应",
+      "events": [
+        "on_toggle"
+      ],
+      "example": "let cb = Checkbox::new(\"agree\", \"同意条款\").on_toggle(|c| println!(\"{}\", c));",
+      "name": "Checkbox",
+      "new_signature": "Checkbox::new(id: &str, label: &str)",
+      "note": "回调参数是 bool 表示是否勾选"
+    },
+    {
+      "builders": [
+        "clickable()",
+        "on_click(f: F)",
+        "with_layout(layout: Layout)",
+        "with_rect(x: f32, y: f32, w: f32, h: f32)",
+        "with_style(style: Style)"
+      ],
+      "category": "容器",
+      "default_size": "0x0（由子组件撑开）",
+      "events": [
+        "on_click"
+      ],
+      "example": "let mut row = Container::new(\"row\").with_layout(Layout::flex_row().gap(12.0)); row.add_child(Box::new(btn));",
+      "name": "Container",
+      "new_signature": "Container::new(id: &str)",
+      "note": "布局父容器。flex_col 为默认布局。子组件必须 Box::new() 后 add_child"
+    },
+    {
+      "builders": [
+        "on_action(callback: F)",
+        "on_close(callback: F)",
+        "with_buttons(buttons: Vec<DialogButton>)",
+        "with_close_on_click_outside(close: bool)",
+        "with_modal(modal: bool)",
+        "with_show_close_button(show: bool)",
+        "with_type(dialog_type: DialogType)"
+      ],
+      "category": "反馈",
+      "default_size": "模态居中",
+      "events": [
+        "on_action",
+        "on_close"
+      ],
+      "example": "let d = Dialog::new(\"confirm\", \"确认\", \"删除吗？\").with_type(DialogType::Warning);",
+      "name": "Dialog",
+      "new_signature": "Dialog::new(id: &str, title: &str, message: &str)",
+      "note": "通过 DialogManager 管理，不直接 add_child。DialogType: Info/Warning/Error/Success。DialogButton::new(label, action)"
+    },
+    {
+      "builders": [
+        "with_fit(fit: ImageFit)",
+        "with_rect(x: f32, y: f32, w: f32, h: f32)"
+      ],
+      "category": "媒体",
+      "default_size": "需显式 with_rect",
+      "events": [],
+      "example": "let img = Image::from_file(\"./logo.png\").with_rect(0.0, 0.0, 100.0, 100.0).with_fit(ImageFit::Contain);",
+      "name": "Image",
+      "new_signature": "Image::from_file(path: &str)",
+      "note": "支持 PNG/JPEG/BMP。注意：没有 new，用 from_file(path) 或 from_bytes(data, name) 构造，id 自动取自 path/name。ImageFit: Fill/Contain/Cover/None"
+    },
+    {
+      "builders": [
+        "on_change(callback: F)",
+        "on_submit(callback: F)",
+        "value()",
+        "with_rect(x: f32, y: f32, w: f32, h: f32)",
+        "with_value(value: &str)"
+      ],
+      "category": "基础",
+      "default_size": "200x36",
+      "events": [
+        "on_change",
+        "on_submit"
+      ],
+      "example": "let input = Input::new(\"email\", \"邮箱\").with_rect(0.0, 0.0, 240.0, 36.0).on_change(|v| println!(\"{}\", v));",
+      "name": "Input",
+      "new_signature": "Input::new(id: &str, placeholder: &str)",
+      "note": "支持 IME 中文输入法、光标闪烁、占位符动画。回调参数是 &str"
+    },
+    {
+      "builders": [
+        "with_decoration(decoration: TextDecoration)",
+        "with_foreground(color: Rgba)",
+        "with_line_height(line_height: f32)",
+        "with_max_lines(max_lines: usize)",
+        "with_overflow(overflow: TextOverflow)",
+        "with_rect(x: f32, y: f32, w: f32, h: f32)",
+        "with_style(style: Style)",
+        "with_text_align(align: TextAlign)",
+        "with_text_shadow(color: [f32; 4])",
+        "with_text_size(size: f32)"
+      ],
+      "category": "基础",
+      "default_size": "自适应文本",
+      "events": [],
+      "example": "let label = Label::new(\"title\", \"标题\").with_text_size(24.0).with_foreground(qingcheng::light::TEXT_PRIMARY);",
+      "name": "Label",
+      "new_signature": "Label::new(id: &str, text: &str)",
+      "note": "支持多行、省略号、对齐。文本测量自动缓存"
+    },
+    {
+      "builders": [
+        "with_rect(x: f32, y: f32, w: f32, h: f32)"
+      ],
+      "category": "容器",
+      "default_size": "需显式 with_rect",
+      "events": [],
+      "example": "let mut sc = ScrollContainer::new(\"list\").with_rect(0.0, 0.0, 300.0, 400.0);",
+      "name": "ScrollContainer",
+      "new_signature": "ScrollContainer::new(id: &str)",
+      "note": "支持鼠标滚轮 + 拖拽滚动条。内容超出视口时自动出现滚动条"
+    },
+    {
+      "builders": [
+        "on_change(callback: F)",
+        "with_options(options: Vec<SelectOption>)",
+        "with_rect(x: f32, y: f32, w: f32, h: f32)",
+        "with_selected(index: usize)"
+      ],
+      "category": "基础",
+      "default_size": "200x36",
+      "events": [
+        "on_change"
+      ],
+      "example": "let sel = Select::new(\"city\", \"请选择\").with_options(vec![SelectOption::new(\"bj\", \"北京\")]).on_change(|v| println!(\"{}\", v));",
+      "name": "Select",
+      "new_signature": "Select::new(id: &str, placeholder: &str)",
+      "note": "回调参数是选中项的 value(&str)。SelectOption::new(value, label) 注意 value 在前"
+    },
+    {
+      "builders": [
+        "on_change(f: F)",
+        "range(min: f32, max: f32)",
+        "value(value: f32)",
+        "with_rect(x: f32, y: f32, w: f32, h: f32)"
+      ],
+      "category": "基础",
+      "default_size": "200x36",
+      "events": [
+        "on_change"
+      ],
+      "example": "let slider = Slider::new(\"vol\").range(0.0, 100.0).value(50.0).with_rect(0.0, 0.0, 0.0, 36.0).on_change(|v| println!(\"{}\", v));",
+      "name": "Slider",
+      "new_signature": "Slider::new(id: &str)",
+      "note": "回调参数是 f32 当前值。range 设范围，value 设初始值，自动钳制到 [min, max]"
+    },
+    {
+      "builders": [
+        "add_child(child: Box<dyn Component>)",
+        "on_change(callback: F)",
+        "with_active(index: usize)",
+        "with_position(position: TabsPosition)",
+        "with_rect(x: f32, y: f32, w: f32, h: f32)",
+        "with_tabs(tabs: Vec<TabItem>)",
+        "with_type(tabs_type: TabsType)"
+      ],
+      "category": "容器",
+      "default_size": "自适应",
+      "events": [
+        "on_change"
+      ],
+      "example": "let mut tabs = Tabs::new(\"nav\").with_tabs(vec![TabItem::new(\"tab-home\", \"首页\")]).with_position(TabsPosition::Top); tabs.add_child(Box::new(home_content));",
+      "name": "Tabs",
+      "new_signature": "Tabs::new(id: &str)",
+      "note": "with_tabs 定义标签栏（TabItem 只有 id + label），内容面板通过 add_child 按顺序挂载（与 TabItem 顺序一一对应）。TabsPosition: Top/Left/Right/Bottom。TabsType: Line/Card/Pill/Button"
+    },
+    {
+      "builders": [
+        "with_duration(seconds: u64)"
+      ],
+      "category": "反馈",
+      "default_size": "自适应",
+      "events": [],
+      "example": "toast_manager.show(Toast::new(\"t1\", \"保存成功\", ToastType::Success));",
+      "name": "Toast",
+      "new_signature": "Toast::new(id: &str, message: &str, toast_type: ToastType)",
+      "note": "通过 ToastManager 管理：toast_manager.show(Toast::new(...))。ToastType: Info/Success/Warning/Error"
+    }
+  ],
+  "convention": {
+    "construction_pattern": "Xxx::new(id, ...) -> with_*() -> add_child(Box::new())",
+    "event_callbacks": "闭包必须是 'static，捕获外部状态用 Arc<Mutex<T>>",
+    "layout_assignment": "container.base.layout = Layout::flex_row().gap(12.0)",
+    "style_assignment": "component.base.style = Style::default().background(...)"
+  },
+  "description": "Rust 原生 GUI 框架，OpenGL 硬件加速，清诚设计系统",
+  "design_principles": {
+    "centering_pattern": "flex_col().justify(Justify::Center).align(Align::Center) 实现子组件垂直+水平居中",
+    "grouping": "相关元素用 Container 包裹成一组。组间距(24) > 组内间距(12)。标题和副标题用 gap(4) 紧凑成视觉单元",
+    "layering": "背景层(light::BG_PRIMARY) → 卡片层(qingcheng_card) → 控件层(输入框/按钮)",
+    "spacing_system": "8(紧凑) / 12(常规) / 16(宽松) / 24(分组) / 32(大区块)",
+    "stretch_pattern": "flex_col().align(Align::Stretch) 让子组件宽度自动填满容器，无需手填宽度。输入框/按钮只需指定高度"
+  },
+  "examples": {
+    "counter": {
+      "code": "use std::sync::{Arc, Mutex};\nuse qingcheng_gui::prelude::*;\nuse qingcheng_gui::presets::*;\n\nfn main() {\n    let count = Arc::new(Mutex::new(0i32));\n    let mut app = App::new(\"计数器\", 300, 200);\n    let c = count.clone();\n    app.run(move |root: &mut Container, _t, _d| {\n        root.base.style = Style::default().background(qingcheng::light::BG_PRIMARY);\n        root.base.layout = Layout::flex_row().gap(12.0).align(Align::Center);\n\n        let n = *c.lock().unwrap();\n        let label = Label::new(\"count\", &n.to_string()).with_text_size(32.0);\n        root.add_child(Box::new(label));\n\n        let c2 = c.clone();\n        let mut btn = Button::new(\"inc\", \"+1\").on_click(move || {\n            *c2.lock().unwrap() += 1;\n        });\n        btn.base.style = qingcheng_flame();\n        root.add_child(Box::new(btn));\n    });\n}",
+      "desc": "计数器：状态管理 + 按钮回调"
+    },
+    "dashboard": {
+      "code": "use qingcheng_gui::prelude::*;\nuse qingcheng_gui::presets::*;\n\nfn main() {\n    let mut app = App::new(\"仪表盘\", 1000, 700);\n    app.run(|root: &mut Container, _t, _d| {\n        root.base.style = Style::default().background(qingcheng::light::BG_PRIMARY);\n        root.base.layout = Layout::flex_col().gap(24.0);\n        let mut grid = Container::new(\"grid\").with_layout(Layout::flex_row().gap(16.0).wrap(true));\n        for i in 0..4 {\n            let mut card = Container::new(&format!(\"card-{}\", i)).with_layout(Layout::flex_col().gap(8.0));\n            card.base.style = qingcheng_card();\n            card.base.rect = Rect::new(0.0, 0.0, 220.0, 140.0);\n            let title = Label::new(&format!(\"t-{}\", i), \"指标\").with_text_size(14.0);\n            card.add_child(Box::new(title));\n            grid.add_child(Box::new(card));\n        }\n        root.add_child(Box::new(grid));\n    });\n}",
+      "desc": "仪表盘：卡片网格布局，运行 qc recipe dashboard 查看完整设计配方"
+    },
+    "login-form": {
+      "code": "use std::sync::{Arc, Mutex};\nuse qingcheng_gui::prelude::*;\nuse qingcheng_gui::presets::*;\n\nfn main() {\n    let email = Arc::new(Mutex::new(String::new()));\n    let pwd = Arc::new(Mutex::new(String::new()));\n    let app = App::new(\"登录\", 480, 600);\n    app.run(move |root: &mut Container, _toast, _dialog| {\n        root.base.style = Style::default().background(qingcheng::light::BG_PRIMARY);\n        root.base.layout = Layout::flex_col().justify(Justify::Center).align(Align::Center);\n        let mut card = Container::new(\"card\").with_rect(0.0, 0.0, 360.0, 0.0)\n            .with_layout(Layout::flex_col().gap(24.0).align(Align::Stretch));\n        card.base.style = qingcheng_card().padding(Padding::all(32.0));\n        let mut header = Container::new(\"hdr\").with_layout(Layout::flex_col().gap(4.0).align(Align::Center));\n        header.add_child(Box::new(Label::new(\"t\", \"登录\").with_text_size(24.0).with_foreground(qingcheng::light::TEXT_PRIMARY)));\n        card.add_child(Box::new(header));\n        let mut form = Container::new(\"form\").with_layout(Layout::flex_col().gap(12.0).align(Align::Stretch));\n        form.add_child(Box::new(Input::new(\"email\", \"邮箱\").with_rect(0.0, 0.0, 0.0, 40.0)));\n        form.add_child(Box::new(Input::new(\"pwd\", \"密码\").with_rect(0.0, 0.0, 0.0, 40.0)));\n        card.add_child(Box::new(form));\n        let mut btn = Button::new(\"login\", \"登录\").with_rect(0.0, 0.0, 0.0, 44.0); btn.base.style = qingcheng_flame();\n        card.add_child(Box::new(btn));\n        root.add_child(Box::new(card));\n    });\n}",
+      "desc": "登录表单（设计级）：卡片分层 + 间距节奏，运行 qc recipe login-page 查看设计配方"
+    }
+  },
+  "framework": "qingcheng-gui",
+  "layouts": [
+    {
+      "builders": [
+        "gap(f32)",
+        "align(Align)",
+        "justify(Justify)",
+        "wrap(bool)"
+      ],
+      "constructor": "Layout::flex_row()",
+      "name": "flex_row",
+      "note": "水平排列。Align: Start/Center/End/Stretch。Justify: Start/Center/End/SpaceBetween/SpaceAround"
+    },
+    {
+      "builders": [
+        "gap(f32)",
+        "align(Align)",
+        "justify(Justify)",
+        "wrap(bool)"
+      ],
+      "constructor": "Layout::flex_col()",
+      "name": "flex_col",
+      "note": "垂直排列（默认）。同 flex_row 的 builder"
+    },
+    {
+      "builders": [
+        "align(Align)"
+      ],
+      "constructor": "Layout::Stack { align: Align }",
+      "name": "stack",
+      "note": "子组件层叠，用于绝对定位覆盖场景"
+    },
+    {
+      "builders": [],
+      "constructor": "Layout::Grid { columns, rows, gap_x, gap_y }",
+      "name": "grid",
+      "note": "网格布局。通过 Layout::grid(cols, rows) 构造"
+    },
+    {
+      "builders": [],
+      "constructor": "Layout::Absolute { x, y, w, h }",
+      "name": "absolute",
+      "note": "绝对定位，子组件用 with_rect 自行定位"
+    }
+  ],
+  "pitfalls": [
+    "忘记 Box::new() 和 add_child，组件不渲染",
+    "id 不唯一导致事件错乱",
+    "回调捕获非 'static 引用，编译报错",
+    "样式赋给构造参数而非 base.style",
+    "在 app.run 闭包外构建组件树",
+    "元素直接堆在纯黑背景上，没有卡片层次（用 qingcheng_card 包裹）",
+    "全程同一个 gap，没有间距节奏（组间 24 > 组内 12）"
+  ],
+  "recipes": {
+    "dashboard": {
+      "anti_patterns": [
+        "不要把指标数字直接放在背景上，用卡片包裹创造层次",
+        "卡片内信息要有层级：标题(小灰) → 数值(大白) → 描述(小灰)",
+        "不要所有卡片挤在一起，用 gap(16) 留白",
+        "卡片宽度要一致，用 with_rect 统一尺寸"
+      ],
+      "code": "use qingcheng_gui::prelude::*;\nuse qingcheng_gui::presets::*;\n\nfn main() {\n    let app = App::new(\"仪表盘\", 1000, 700);\n    app.run(|root: &mut Container, _t, _d| {\n        root.base.style = Style::default().background(qingcheng::light::BG_PRIMARY);\n        root.base.layout = Layout::flex_col().gap(24.0);\n\n        // 标题栏: 标题 + 操作按钮\n        let mut header = Container::new(\"header\").with_layout(Layout::flex_row().justify(Justify::SpaceBetween).align(Align::Center));\n        header.add_child(Box::new(Label::new(\"title\", \"数据概览\").with_text_size(24.0).with_foreground(qingcheng::light::TEXT_PRIMARY)));\n        let mut refresh = Button::new(\"refresh\", \"刷新\").with_rect(0.0, 0.0, 80.0, 36.0);\n        refresh.base.style = qingcheng_flame();\n        header.add_child(Box::new(refresh));\n        root.add_child(Box::new(header));\n\n        // 卡片网格\n        let mut grid = Container::new(\"grid\").with_layout(Layout::flex_row().gap(16.0).wrap(true));\n        let metrics = [(\"用户\", \"12,847\", \"较上月 +8.2%\"), (\"收入\", \"¥48.2k\", \"较上月 +12.5%\"), (\"订单\", \"1,024\", \"较上月 -2.1%\"), (\"转化率\", \"3.6%\", \"较上月 +0.4%\")];\n        for (i, (title, value, desc)) in metrics.iter().enumerate() {\n            let mut card = Container::new(&format!(\"card-{}\", i)).with_rect(0.0, 0.0, 220.0, 140.0)\n                .with_layout(Layout::flex_col().gap(8.0));\n            card.base.style = qingcheng_card().padding(Padding::all(20.0));\n            card.add_child(Box::new(Label::new(&format!(\"t-{}\", i), title).with_text_size(14.0).with_foreground(qingcheng::light::TEXT_TERTIARY)));\n            card.add_child(Box::new(Label::new(&format!(\"v-{}\", i), value).with_text_size(28.0).with_foreground(qingcheng::light::TEXT_PRIMARY)));\n            card.add_child(Box::new(Label::new(&format!(\"d-{}\", i), desc).with_text_size(12.0).with_foreground(qingcheng::light::TEXT_SECONDARY)));\n            grid.add_child(Box::new(card));\n        }\n        root.add_child(Box::new(grid));\n    });\n}",
+      "content_checklist": [
+        "页面标题",
+        "操作按钮(新建/刷新)",
+        "4张指标卡片(用户/收入/订单/转化率)",
+        "每卡: 标题 + 数值 + 描述"
+      ],
+      "desc": "仪表盘：标题栏 + 指标卡片网格。每张卡片有标题/数值/描述三层信息",
+      "spacing_rhythm": "页面 gap(24), 卡片间 gap(16), 卡片内 gap(8), 卡片内边距 20",
+      "structure": [
+        "背景层: root 背景 light::BG_PRIMARY, flex_col gap(24)",
+        "标题栏: flex_row justify(SpaceBetween) → 标题(24px白) + 操作按钮(flame)",
+        "卡片网格: flex_row gap(16) wrap(true), 每张卡片 with_rect 宽220高140",
+        "  指标卡片: qingcheng_card() + flex_col gap(8) → 标题(14px灰) + 数值(28px白) + 描述(12px灰)"
+      ]
+    },
+    "login-page": {
+      "anti_patterns": [
+        "不要把元素直接堆在纯黑背景上，用 qingcheng_card() 卡片包裹",
+        "不要全程同一个 gap，组间距(24)要大于组内间距(12)",
+        "不要没有视觉分组，标题/表单/按钮要分成三组",
+        "主按钮和次按钮要有视觉区分（flame vs ghost）"
+      ],
+      "code": "use std::sync::{Arc, Mutex};\nuse qingcheng_gui::prelude::*;\nuse qingcheng_gui::presets::*;\n\nfn main() {\n    let email = Arc::new(Mutex::new(String::new()));\n    let pwd = Arc::new(Mutex::new(String::new()));\n\n    let app = App::new(\"清诚登录\", 480, 600);\n    app.run(move |root: &mut Container, _toast, _dialog| {\n        root.base.style = Style::default().background(qingcheng::light::BG_PRIMARY);\n        root.base.layout = Layout::flex_col().justify(Justify::Center).align(Align::Center);\n\n        let mut card = Container::new(\"login-card\")\n            .with_rect(0.0, 0.0, 360.0, 0.0)\n            .with_layout(Layout::flex_col().gap(24.0).align(Align::Stretch));\n        card.base.style = qingcheng_card().padding(Padding::all(32.0));\n\n        let mut header = Container::new(\"header\")\n            .with_layout(Layout::flex_col().gap(4.0).align(Align::Center));\n        header.add_child(Box::new(Label::new(\"title\", \"清诚登录\").with_text_size(24.0).with_foreground(qingcheng::light::TEXT_PRIMARY)));\n        header.add_child(Box::new(Label::new(\"subtitle\", \"欢迎回来\").with_text_size(13.0).with_foreground(qingcheng::light::TEXT_TERTIARY)));\n        card.add_child(Box::new(header));\n\n        let mut form = Container::new(\"form\")\n            .with_layout(Layout::flex_col().gap(12.0).align(Align::Stretch));\n        let email_input = Input::new(\"email\", \"邮箱\").with_rect(0.0, 0.0, 0.0, 40.0)\n            .on_change({ let e = Arc::clone(&email); move |v| *e.lock().unwrap() = v.to_string() });\n        let pwd_input = Input::new(\"pwd\", \"密码\").with_rect(0.0, 0.0, 0.0, 40.0)\n            .on_change({ let p = Arc::clone(&pwd); move |v| *p.lock().unwrap() = v.to_string() });\n        form.add_child(Box::new(email_input));\n        form.add_child(Box::new(pwd_input));\n        card.add_child(Box::new(form));\n\n        let mut actions = Container::new(\"actions\")\n            .with_layout(Layout::flex_col().gap(12.0).align(Align::Stretch));\n        let mut login_btn = Button::new(\"login\", \"登录\").with_rect(0.0, 0.0, 0.0, 44.0)\n            .on_click({ let e = Arc::clone(&email); let p = Arc::clone(&pwd); move || println!(\"{} {}\", e.lock().unwrap(), p.lock().unwrap()) });\n        login_btn.base.style = qingcheng_flame();\n        let mut reg_btn = Button::new(\"register\", \"注册账号\").with_rect(0.0, 0.0, 0.0, 40.0);\n        reg_btn.base.style = qingcheng_ghost();\n        actions.add_child(Box::new(login_btn));\n        actions.add_child(Box::new(reg_btn));\n        card.add_child(Box::new(actions));\n\n        card.add_child(Box::new(Label::new(\"forgot\", \"忘记密码？\").with_text_size(13.0).with_foreground(qingcheng::flame::C500)));\n        root.add_child(Box::new(card));\n    });\n}",
+      "content_checklist": [
+        "品牌主标题",
+        "副标题/欢迎语",
+        "邮箱输入框",
+        "密码输入框",
+        "主按钮(flame预设)",
+        "次按钮(ghost预设)",
+        "忘记密码链接"
+      ],
+      "desc": "登录页：居中卡片 + 内容分组 + 间距节奏。这是设计级写法，不是 wireframe",
+      "spacing_rhythm": "组间 gap(24), 组内 gap(12), 标题组内 gap(4), 卡片内边距 32",
+      "structure": [
+        "背景层: root 背景 light::BG_PRIMARY, flex_col justify(Center) align(Center)",
+        "卡片层: qingcheng_card() + padding(32) + flex_col gap(24) align(Stretch)",
+        "  标题组: flex_col gap(4) align(Center) → 主标题(24px白) + 副标题(13px灰)",
+        "  表单组: flex_col gap(12) align(Stretch) → 邮箱Input + 密码Input",
+        "  按钮组: flex_col gap(12) align(Stretch) → 主按钮(flame) + 次按钮(ghost)",
+        "  辅助链接: Label(13px flame色)"
+      ]
+    },
+    "settings-panel": {
+      "anti_patterns": [
+        "不要在设置页放无关内容（如 $0.00 余额）",
+        "每个 Tab 的内容都要用 qingcheng_card() 包裹，不要直接堆在背景上",
+        "设置项要有标题 Label，不要只有裸控件",
+        "内容多的页面用 ScrollContainer 包裹"
+      ],
+      "code": "use std::sync::{Arc, Mutex};\nuse qingcheng_gui::prelude::*;\nuse qingcheng_gui::presets::*;\n\nfn main() {\n    let username = Arc::new(Mutex::new(String::new()));\n    let app = App::new(\"清诚设置中心\", 800, 600);\n    app.run(move |root: &mut Container, _t, _d| {\n        root.base.style = Style::default().background(qingcheng::light::BG_PRIMARY);\n        root.base.layout = Layout::flex_col().gap(16.0);\n\n        // 标题栏\n        let mut header = Container::new(\"header\").with_layout(Layout::flex_col().gap(4.0));\n        header.add_child(Box::new(Label::new(\"title\", \"设置中心\").with_text_size(24.0).with_foreground(qingcheng::light::TEXT_PRIMARY)));\n        header.add_child(Box::new(Label::new(\"subtitle\", \"管理你的应用偏好\").with_text_size(13.0).with_foreground(qingcheng::light::TEXT_TERTIARY)));\n        root.add_child(Box::new(header));\n\n        // 通用页: 卡片包裹, 设置项分组\n        let mut general = Container::new(\"general-card\").with_rect(0.0, 0.0, 720.0, 0.0)\n            .with_layout(Layout::flex_col().gap(24.0).align(Align::Stretch));\n        general.base.style = qingcheng_card().padding(Padding::all(24.0));\n\n        let mut vol_group = Container::new(\"vol-group\").with_layout(Layout::flex_col().gap(8.0).align(Align::Stretch));\n        vol_group.add_child(Box::new(Label::new(\"vol-label\", \"音量\").with_text_size(14.0).with_foreground(qingcheng::light::TEXT_PRIMARY)));\n        vol_group.add_child(Box::new(Slider::new(\"vol\", 0.0, 100.0).with_rect(0.0, 0.0, 0.0, 36.0).on_change(|v| println!(\"vol={}\", v))));\n        general.add_child(Box::new(vol_group));\n\n        let mut acct_group = Container::new(\"acct-group\").with_layout(Layout::flex_col().gap(8.0).align(Align::Stretch));\n        acct_group.add_child(Box::new(Label::new(\"user-label\", \"用户名\").with_text_size(14.0).with_foreground(qingcheng::light::TEXT_PRIMARY)));\n        let u_in = Arc::clone(&username);\n        acct_group.add_child(Box::new(Input::new(\"user-input\", \"请输入用户名\").with_rect(0.0, 0.0, 0.0, 36.0).on_change(move |v| *u_in.lock().unwrap() = v.to_string())));\n        general.add_child(Box::new(acct_group));\n\n        general.add_child(Box::new(Checkbox::new(\"autostart\", \"开机自启\").with_rect(0.0, 0.0, 0.0, 32.0).on_toggle(|c| println!(\"autostart={}\", c))));\n\n        // 外观页\n        let mut appearance = Container::new(\"appearance-card\").with_rect(0.0, 0.0, 720.0, 0.0)\n            .with_layout(Layout::flex_col().gap(24.0).align(Align::Stretch));\n        appearance.base.style = qingcheng_card().padding(Padding::all(24.0));\n        let mut color_row = Container::new(\"color-row\").with_layout(Layout::flex_row().gap(12.0).align(Align::Center));\n        let mut r = Button::new(\"c-red\", \"红\").with_rect(0.0, 0.0, 80.0, 40.0); r.base.style = qingcheng_flame();\n        let mut g = Button::new(\"c-green\", \"绿\").with_rect(0.0, 0.0, 80.0, 40.0); g.base.style = qingcheng_growth();\n        let mut b = Button::new(\"c-blue\", \"蓝\").with_rect(0.0, 0.0, 80.0, 40.0); b.base.style = qingcheng_ghost();\n        color_row.add_child(Box::new(r)); color_row.add_child(Box::new(g)); color_row.add_child(Box::new(b));\n        appearance.add_child(Box::new(color_row));\n\n        // 组装 Tabs\n        let mut tabs = Tabs::new(\"tabs\").with_tabs(vec![\n            TabItem::new(\"tab-general\", \"通用\"),\n            TabItem::new(\"tab-appearance\", \"外观\"),\n        ]).with_position(TabsPosition::Top).with_rect(0.0, 0.0, 760.0, 480.0);\n        tabs.add_child(Box::new(general));\n        tabs.add_child(Box::new(appearance));\n        root.add_child(Box::new(tabs));\n    });\n}",
+      "content_checklist": [
+        "页面标题",
+        "Tabs导航(通用/外观/关于)",
+        "通用页: 音量Slider + 开机自启Checkbox + 用户名Input",
+        "外观页: 主题色选择(按钮组) + 提示Badge",
+        "关于页: 版本信息(ScrollContainer) + 检查更新按钮"
+      ],
+      "desc": "设置面板：标题栏 + Tabs 分页 + 卡片分组。每页内容用卡片包裹，设置项按功能分组",
+      "spacing_rhythm": "页面 gap(16), 卡片内 gap(24), 设置组内 gap(12), 卡片内边距 24",
+      "structure": [
+        "背景层: root 背景 light::BG_PRIMARY, flex_col gap(16)",
+        "标题栏: Label(24px白) + 副标题(13px灰), gap(4) 紧凑",
+        "Tabs: with_tabs 定义标签栏, 内容面板通过 add_child 按序挂载",
+        "  每页内容: qingcheng_card() 卡片, flex_col gap(24) align(Stretch)",
+        "    设置组: flex_col gap(12), 每项 = Label(标题) + 控件"
+      ]
+    }
+  },
+  "styles": {
+    "colors": {
+      "flame": {
+        "C500": "#E85A2B",
+        "desc": "火焰主色，按钮/链接/强调"
+      },
+      "growth": {
+        "C500": "#2D5A4A",
+        "desc": "生长辅色，成功/正向反馈"
+      },
+      "neutral": {
+        "C50": "#FAFAFA",
+        "C900": "#1A1A1A",
+        "desc": "中性色，背景/文本/边框"
+      },
+      "semantic": {
+        "ERROR": "#E5484D",
+        "SUCCESS": "#30A46C",
+        "WARNING": "#F5A623",
+        "desc": "语义色"
+      }
+    },
+    "construction": "Style::default().background(Rgba).corner_radius(f32).padding(Padding).shadow(Shadow).border(Border)",
+    "presets": [
+      {
+        "desc": "火焰主色按钮（橙）",
+        "name": "qingcheng_flame",
+        "usage": "btn.base.style = qingcheng_flame();"
+      },
+      {
+        "desc": "生长绿色按钮",
+        "name": "qingcheng_growth",
+        "usage": "btn.base.style = qingcheng_growth();"
+      },
+      {
+        "desc": "品牌蓝色按钮",
+        "name": "qingcheng_brand",
+        "usage": "btn.base.style = qingcheng_brand();"
+      },
+      {
+        "desc": "幽灵描边按钮（透明底）",
+        "name": "qingcheng_ghost",
+        "usage": "btn.base.style = qingcheng_ghost();"
+      },
+      {
+        "desc": "卡片容器（圆角+阴影+边框）",
+        "name": "qingcheng_card",
+        "usage": "container.base.style = qingcheng_card();"
+      },
+      {
+        "desc": "输入框样式",
+        "name": "qingcheng_input",
+        "usage": "input.base.style = qingcheng_input();"
+      }
+    ]
+  },
+  "version": "0.1.0"
+}
