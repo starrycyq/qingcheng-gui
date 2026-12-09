@@ -26,6 +26,7 @@
 #![allow(clippy::needless_range_loop)]
 #![allow(clippy::unnecessary_to_owned)]
 #![allow(clippy::overly_complex_bool_expr)]
+#![allow(clippy::manual_is_multiple_of)]
 //!
 //! ```rust,no_run
 //! use qingcheng_gui::prelude::*;
