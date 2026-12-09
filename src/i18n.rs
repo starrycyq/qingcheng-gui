@@ -129,15 +129,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test_tr_returns_key_when_not_found() {
+    fn test_i18n() {
+        // 全部在一个测试函数里，避免并行执行干扰全局 locale 状态
         set_locale("zh-CN");
         assert_eq!(tr("nonexistent_key"), "nonexistent_key");
-    }
-
-    #[test]
-    fn test_tr_locales() {
-        // 顺序执行避免并行干扰
-        set_locale("zh-CN");
         assert_eq!(tr("btn_ok"), "确定");
         assert_eq!(tr("btn_cancel"), "取消");
 
