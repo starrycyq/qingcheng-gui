@@ -8,7 +8,7 @@ license = "MIT OR Apache-2.0"
 repository = "https://github.com/qingcheng/qingcheng-gui"
 keywords = ["gui", "ui", "graphics", "opengl", "rust"]
 categories = ["gui", "rendering"]
-rust-version = "1.85"
+rust-version = "1.88"
 
 [workspace]
 members = ["qingcheng-cli"]
