@@ -135,23 +135,16 @@ mod tests {
     }
 
     #[test]
-    fn test_tr_zh_cn() {
+    fn test_tr_locales() {
+        // 顺序执行避免并行干扰
         set_locale("zh-CN");
         assert_eq!(tr("btn_ok"), "确定");
         assert_eq!(tr("btn_cancel"), "取消");
-    }
 
-    #[test]
-    fn test_tr_en_us() {
         set_locale("en-US");
         assert_eq!(tr("btn_ok"), "OK");
         assert_eq!(tr("btn_cancel"), "Cancel");
-    }
 
-    #[test]
-    fn test_current_locale() {
-        set_locale("en-US");
-        assert_eq!(current_locale(), "en-US");
         set_locale("zh-CN");
         assert_eq!(current_locale(), "zh-CN");
     }

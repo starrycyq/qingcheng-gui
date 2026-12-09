@@ -27,6 +27,7 @@
 #![allow(clippy::unnecessary_to_owned)]
 #![allow(clippy::overly_complex_bool_expr)]
 #![allow(clippy::manual_is_multiple_of)]
+#![allow(clippy::collapsible_match)]
 //!
 //! ```rust,no_run
 //! use qingcheng_gui::prelude::*;
