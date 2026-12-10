@@ -321,7 +321,7 @@ impl Component for Container {
 
         // 计算基于内容的尺寸
         let padding = self.base.style.padding;
-        let (content_w, content_h) = match &self.base.layout {
+        let (_content_w, _content_h) = match &self.base.layout {
             Layout::Flex { direction, gap, .. } => {
                 let is_row = *direction == Direction::Horizontal;
                 let total_gap = *gap * (self.children.len().saturating_sub(1) as f32);
@@ -388,16 +388,16 @@ impl Component for Container {
         // 每个维度独立判断：
         // - size > 0 → 使用固定值
         // - 0 < size <= 1 → 比例因子（flex grow）
-        // - size == 0 → 返回内容计算值（有子组件时用内容尺寸，无子组件时 0）
+        // - size == 0 → 返回 0（让 flex 引擎 grow 它；非 flex 场景需显式设尺寸）
         let w = if self.base.size.width > 0.0 {
             self.base.size.width
         } else {
-            content_w
+            0.0
         };
         let h = if self.base.size.height > 0.0 {
             self.base.size.height
         } else {
-            content_h
+            0.0
         };
 
         Size::new(w, h)
