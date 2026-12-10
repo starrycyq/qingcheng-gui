@@ -114,13 +114,17 @@ pub fn tr(key: &str) -> String {
     key.to_string()
 }
 
-/// 注册自定义翻译
+/// 注册自定义翻译——合并到已有翻译表，不覆盖内置翻译
 pub fn register_translations(locale: &str, entries: HashMap<&'static str, &'static str>) {
     if let Ok(mut map) = LOCALES.lock() {
         if map.is_empty() {
             *map = builtin_translations();
         }
-        map.insert(locale.to_string(), entries);
+        // 合并：保留内置翻译，只添加/覆盖自定义 key
+        let existing = map.entry(locale.to_string()).or_insert_with(HashMap::new);
+        for (k, v) in entries {
+            existing.insert(k, v);
+        }
     }
 }
 
