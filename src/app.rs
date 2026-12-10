@@ -356,12 +356,19 @@ impl AppState {
     // ==================== 渲染 ====================
 
     fn render_frame(&mut self) {
-        if let (Some(renderer), Some(surface), Some(context), Some(window)) = (
+        // 静默失败链修复：GL 未初始化时 panic，不留空白窗口
+        let (Some(renderer), Some(surface), Some(context), Some(window)) = (
             self.renderer.as_mut(),
             self.gl_surface.as_ref(),
             self.gl_context.as_ref(),
             self.window.as_ref(),
-        ) {
+        ) else {
+            panic!("render_frame called before GL initialization — \
+                    renderer={:?}, surface={:?}, context={:?}, window={:?}. \
+                    This is a bug: init_gl must complete before the event loop runs.",
+                    self.renderer.is_some(), self.gl_surface.is_some(),
+                    self.gl_context.is_some(), self.window.is_some());
+        };
             let physical_size = window.inner_size();
             let logical_width = physical_size.width as f32 / self.scale_factor;
             let logical_height = physical_size.height as f32 / self.scale_factor;
@@ -400,7 +407,6 @@ impl AppState {
             }
 
             let _ = surface.swap_buffers(context);
-        }
     }
 
     // ==================== 更新 ====================
@@ -726,6 +732,19 @@ impl ApplicationHandler for AppState {
             }
             self.force_redraw_frames = 4;
             self.render_frame();
+            // 首帧自检：vertex_count 全 0 说明渲染管线有问题
+            if let Some(renderer) = self.renderer.as_ref() {
+                let stats = renderer.stats();
+                if stats.vertex_count == 0 && stats.text_command_count == 0 {
+                    log::warn!(
+                        "First frame rendered with 0 vertices and 0 text commands — \
+                         the window may appear blank. Check that components have \
+                         valid rects and that GL context is active. \
+                         (fps={:.0}, frame_time={:.1}ms)",
+                        stats.fps, stats.frame_time_ms
+                    );
+                }
+            }
             self.request_redraw();
         }
     }

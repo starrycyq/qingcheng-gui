@@ -918,7 +918,10 @@ impl TextRenderer {
             Some(f) => f,
             None => match self.fonts.get(&self.default_font) {
                 Some(f) => f,
-                None => return,
+                None => {
+                    log::warn!("Font '{}' not found and default font '{}' not loaded — text will not render", font_family, self.default_font);
+                    return;
+                }
             },
         };
         let f = font.get_font(font_style);
