@@ -38,7 +38,7 @@ use qingcheng_gui::presets::*;
 fn main() {
     let mut app = App::new("我的应用", 800, 600);
 
-    app.run(|root: &mut Container, _toast, _dialog| {
+    app.run(|root: &mut Container, _toast, _dialog, _toast_req| {
         root.base.style = Style::default()
             .background(qingcheng::light::BG_PRIMARY);
 

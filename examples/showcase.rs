@@ -11,7 +11,7 @@ use qingcheng_gui::text::FontStyle;
 fn main() {
     App::new("清诚设计系统 · Showcase", 1200, 800)
         .background(qingcheng::neutral::C50.to_array())
-        .run(|root, toast, _dialog| {
+        .run(|root, toast, _dialog, _toast_req| {
             root.set_layout(Layout::flex_row().gap(0.0).align(Align::Stretch));
             root.base.style = Style::default()
                 .background(qingcheng::neutral::C50)

@@ -835,7 +835,7 @@ ToastManager 管理器：
 ```rust
 use qingcheng_gui::prelude::*;
 
-App::new("我的应用", 800, 600).run(|root, toast, _dialog| {
+App::new("我的应用", 800, 600).run(|root, toast, _dialog, _toast_req| {
     toast.show_success("操作成功");
     toast.show_error("操作失败");
     toast.show_info("提示信息");
@@ -922,7 +922,7 @@ use qingcheng_gui::prelude::*;
 use qingcheng_gui::presets;
 
 fn main() {
-    App::new("组件演示", 900, 700).run(|root, toast, _dialog| {
+    App::new("组件演示", 900, 700).run(|root, toast, _dialog, _toast_req| {
         root.set_layout(Layout::flex_col().gap(16.0).align(Align::Stretch));
         root.base.style = Style::default()
             .background(qingcheng::light::BG_PRIMARY)
@@ -980,3 +980,5 @@ fn main() {
     });
 }
 ```
+
+> AI生成

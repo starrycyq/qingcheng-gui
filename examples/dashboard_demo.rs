@@ -15,7 +15,7 @@ fn main() {
     let app = App::new("清诚仪表盘", 960, 640);
     let lv = load_value.clone();
     app.run(
-        move |root: &mut Container, _toast: &mut ToastManager, _dialog: &mut DialogManager| {
+        move |root: &mut Container, _toast: &mut ToastManager, _dialog: &mut DialogManager, _toast_req| {
             // ===== 背景层 + 页面布局（flex_col + Stretch 让子区块横向填满）=====
             // 角色：页面背景 light::BG_PRIMARY（暖白 #FAF9F8）
             root.base.style = Style::default()

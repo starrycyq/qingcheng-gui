@@ -391,13 +391,28 @@ impl Component for Tabs {
     }
 
     fn size_hint(&self) -> Size {
-        if self.base.size.width > 0.0 || self.base.size.height > 0.0 {
-            return self.base.size.clone();
-        }
-        if self.base.rect.w > 0.0 || self.base.rect.h > 0.0 {
-            return Size::new(self.base.rect.w, self.base.rect.h);
-        }
-        Size::new(0.0, 0.0)
+        // 宽度：优先用显式设置，否则用 rect，最后 0（auto stretch）
+        let w = if self.base.size.width > 0.0 {
+            self.base.size.width
+        } else if self.base.rect.w > 0.0 {
+            self.base.rect.w
+        } else {
+            0.0
+        };
+
+        // 高度：显式设置优先，否则自动计算 tab_height + 内容区高度
+        let content_h = if self.active_index < self.children.len() {
+            self.children[self.active_index].size_hint().height.max(0.0)
+        } else {
+            0.0
+        };
+        let h = if self.base.size.height > 0.0 {
+            self.base.size.height
+        } else {
+            self.tab_height + content_h
+        };
+
+        Size::new(w, h)
     }
 
     fn children(&self) -> Option<&[Box<dyn Component>]> {

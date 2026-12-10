@@ -80,7 +80,7 @@ impl Default for WindowConfig {
 ///
 /// App::new("Demo", 800, 600)
 ///     .background([0.95, 0.95, 0.97, 1.0])
-///     .run(|root: &mut Container, _toast, _dialog| {
+///     .run(|root: &mut Container, _toast, _dialog, _toast_req| {
 ///         let label = Label::new("hello", "Hello World!")
 ///             .with_rect(20.0, 20.0, 200.0, 30.0);
 ///         root.add_child(Box::new(label));
@@ -200,6 +200,9 @@ struct AppState {
 /// use qingcheng_gui::prelude::*;
 /// use qingcheng_gui::ui::widgets::ToastType;
 /// use std::sync::{Arc, Mutex};
+///
+/// // 在 run 闭包外持有 toast_request：
+/// let toast_request: Arc<Mutex<Option<(String, ToastType)>>> = Arc::new(Mutex::new(None));
 ///
 /// // 在回调中：
 /// request_toast(
