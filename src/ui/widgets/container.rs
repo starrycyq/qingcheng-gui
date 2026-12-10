@@ -321,7 +321,7 @@ impl Component for Container {
 
         // 计算基于内容的尺寸
         let padding = self.base.style.padding;
-        let (_content_w, _content_h) = match &self.base.layout {
+        let (_content_w, content_h) = match &self.base.layout {
             Layout::Flex { direction, gap, .. } => {
                 let is_row = *direction == Direction::Horizontal;
                 let total_gap = *gap * (self.children.len().saturating_sub(1) as f32);
@@ -397,7 +397,7 @@ impl Component for Container {
         let h = if self.base.size.height > 0.0 {
             self.base.size.height
         } else {
-            0.0
+            content_h
         };
 
         Size::new(w, h)
