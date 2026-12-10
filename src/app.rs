@@ -725,6 +725,11 @@ impl AppState {
         let logical_h = height as f32 / self.scale_factor;
         self.component_tree.resize_root(logical_w, logical_h);
 
+        // resize 后强制重绘几帧兜底：winit 在窗口 resize 期间可能吞掉
+        // request_redraw（尺寸不稳定不渲染），force 标志保证 resize 完成后
+        // 一定会重绘，避免"最大化后内容不刷新，要点一下鼠标才铺满"
+        self.force_redraw_frames = self.force_redraw_frames.max(2);
+
         let events = vec![Event::WindowResize {
             width: logical_w,
             height: logical_h,
@@ -732,6 +737,13 @@ impl AppState {
         let _actions = self.component_tree.update(0.0, &events);
 
         self.request_redraw();
+
+        // 同步渲染：resize 完成后立即绘制，消除"黑影"（窗口已变大但
+        // 内容未重绘的空白期）。RedrawRequested 是异步的，中间窗口
+        // 新区域是黑的；同步渲染保证 resize 一结束画面立刻铺满。
+        if self.renderer.is_some() && self.gl_surface.is_some() {
+            self.render_frame();
+        }
     }
 
     // ==================== 辅助方法 ====================
@@ -979,6 +991,10 @@ impl ApplicationHandler for AppState {
                 if let Some(window) = self.window.as_ref() {
                     window.request_redraw();
                 }
+                // 只有真正发出重绘请求后才清除标志；
+                // WaitUntil 分支不清除——唤醒后仍需重试（resize 期间
+                // request_redraw 可能被 winit 吞掉，标志必须保留）
+                self.needs_redraw = false;
             } else {
                 // 还没到下一帧时间，安排 WakeUp
                 let target = self.last_frame_time + frame_interval;
@@ -987,7 +1003,6 @@ impl ApplicationHandler for AppState {
         } else {
             event_loop.set_control_flow(ControlFlow::Wait);
         }
-        self.needs_redraw = false;
     }
 }
 
