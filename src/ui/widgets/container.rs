@@ -1,5 +1,5 @@
 use crate::framework::{
-    Action, Align, Component, ComponentBase, Direction, Event, Layout, LayoutEngine, MouseButton,
+    Action, Component, ComponentBase, Direction, Event, Layout, LayoutEngine, MouseButton,
     Padding, Rect, Rgba, Size, Style,
 };
 use crate::renderer::Renderer;
