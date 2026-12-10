@@ -26,7 +26,6 @@
 #![allow(clippy::needless_range_loop)]
 #![allow(clippy::unnecessary_to_owned)]
 #![allow(clippy::overly_complex_bool_expr)]
-#![allow(clippy::manual_is_multiple_of)]
 #![allow(clippy::collapsible_match)]
 //!
 //! ```rust,no_run
@@ -36,7 +35,7 @@
 //! fn main() {
 //!     let mut app = App::new("我的应用", 800, 600);
 //!
-//!     app.run(|root: &mut Container, _toast, _dialog| {
+//!     app.run(|root: &mut Container, _toast, _dialog, _toast_req| {
 //!         let mut btn = Button::new("btn", "点击我")
 //!             .with_rect(50.0, 100.0, 120.0, 40.0)
 //!             .on_click(|| println!("Hello!"));
@@ -47,6 +46,7 @@
 //! ```
 
 pub mod app;
+pub mod child_ops;
 pub mod error;
 pub mod file_dialog;
 pub mod framework;
@@ -59,6 +59,7 @@ pub mod ui;
 /// 常用类型和 trait 的便捷导入
 pub mod prelude {
     pub use crate::app::{App, WindowConfig, request_toast};
+    pub use crate::child_ops::{request_add_child, request_remove_child};
     pub use crate::error::{QcError, QcResult};
     pub use crate::file_dialog::{open_file, pick_directory, save_file};
     pub use crate::framework::{

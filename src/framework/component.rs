@@ -144,7 +144,7 @@ pub trait Component {
         None
     }
     #[allow(unused)]
-    fn children_mut(&mut self) -> Option<&mut [Box<dyn Component>]> {
+    fn children_mut(&mut self) -> Option<&mut Vec<Box<dyn Component>>> {
         None
     }
 

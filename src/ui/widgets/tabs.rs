@@ -409,14 +409,10 @@ impl Component for Tabs {
         }
     }
 
-    fn children_mut(&mut self) -> Option<&mut [Box<dyn Component>]> {
-        // 只返回当前激活页面的子组件，避免事件分发到非激活页面
-        // 注意：框架的布局更新（set_rect/update_absolute_rect）直接使用 self.children
-        if self.active_index < self.children.len() {
-            Some(std::slice::from_mut(&mut self.children[self.active_index]))
-        } else {
-            None
-        }
+    fn children_mut(&mut self) -> Option<&mut Vec<Box<dyn Component>>> {
+        // 返回所有子组件（tabs），允许 child_ops 增删 tab
+        // 事件分发仍由 children()（只读）控制，只返回激活页
+        Some(&mut self.children)
     }
 
     fn add_child(&mut self, mut child: Box<dyn Component>) {

@@ -9,7 +9,7 @@ use qingcheng_gui::prelude::qingcheng::{self, flame, growth};
 fn main() {
     App::new("清诚 AI · Rust GUI Framework", 960, 720)
         .background(qingcheng::neutral::C50.to_array())
-        .run(|root, toast, dialog| {
+        .run(|root, toast, dialog, _toast_req| {
             build_ui(root, toast, dialog);
         });
 }

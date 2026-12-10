@@ -650,7 +650,7 @@ impl Component for ScrollContainer {
         Some(&self.children)
     }
 
-    fn children_mut(&mut self) -> Option<&mut [Box<dyn Component>]> {
+    fn children_mut(&mut self) -> Option<&mut Vec<Box<dyn Component>>> {
         Some(&mut self.children)
     }
 
