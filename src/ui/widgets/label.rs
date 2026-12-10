@@ -91,6 +91,15 @@ impl Label {
         self
     }
 
+    /// 设置文本（动态改文本——外部通过 find_component_mut(id) 调用）
+    pub fn set_text(&mut self, text: &str) {
+        if self.text == text {
+            return;
+        }
+        self.text = text.to_string();
+        self.cache_dirty = true;
+    }
+
     pub fn with_text_align(mut self, align: TextAlign) -> Self {
         self.base.style.text_style.align = align;
         self.cache_dirty = true;
@@ -301,6 +310,15 @@ impl_component_base!(Label {
             font_size * self.line_height
         };
         crate::framework::Size::new(text_width.max(1.0), text_height.max(1.0))
+    }
+
+    /// Component trait 钩子：动态改文本（外部通过 find_component_mut(id) 调用）
+    fn set_text(&mut self, text: &str) {
+        if self.text == text {
+            return;
+        }
+        self.text = text.to_string();
+        self.cache_dirty = true;
     }
 
     fn update(&mut self, _dt: f32, _events: &[Event]) -> Vec<crate::framework::Action> {

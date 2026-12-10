@@ -22,6 +22,10 @@ pub trait Component {
 
     fn size_hint(&self) -> Size;
 
+    /// 设置文本（仅文本类组件覆盖；默认不做事）
+    /// 动态改文本用：外部通过 find_component_mut(id) 拿到 dyn 引用后调用。
+    fn set_text(&mut self, _text: &str) {}
+
     fn update(&mut self, dt: f32, events: &[Event]) -> Vec<Action>;
     fn render(&self, renderer: &mut Renderer);
 
@@ -64,6 +68,11 @@ pub trait Component {
 
     /// 处理事件并支持冒泡：先 hit-test 子组件，再处理自己
     /// MouseDown/MouseUp 通过此方法精确分发，避免广播给无关组件
+    ///
+    /// ★ hit-test 覆盖契约（踩坑总结）：子组件按"后添加在上"逆序检测，
+    /// 第一个 rect 命中的子组件消费事件——**宽组件会盖住旁边的小组件**
+    ///（如宽 Input 盖住并排的 Select，点击全落在 Input 上）。
+    /// 并排交互控件必须显式设固定宽度防重叠。
     fn handle_event_bubbling(&mut self, event: &Event) -> EventResult {
         let mut result = EventResult::none();
 
@@ -418,6 +427,12 @@ impl ComponentTree {
             }
             // 其他事件（MouseMove/MouseScroll/键盘/IME）：广播给整棵树
             // MouseMove 必须广播——所有组件都需要更新 hover 状态
+            //
+            // ★ 自定义组件契约（踩坑总结）：广播事件走 `update`——
+            // 自定义组件必须实现 update 并把事件转发给子组件
+            //（`actions.extend(child.update(dt, events))`），
+            // 否则子组件（Input/Button 等）永远收不到键盘/IME 事件。
+            // 只实现 render 不实现 update = 画面正常但交互全废。
             _ => root.update(0.0, std::slice::from_ref(event)),
         }
     }

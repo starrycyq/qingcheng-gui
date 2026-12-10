@@ -440,6 +440,22 @@ impl LayoutEngine {
     /// - `<= 0.0` → 自动撑开，所有 auto 项平分剩余空间
     ///
     /// 修改后的主轴尺寸直接写回 sizes。
+    /// Flex 尺寸分配：fixed 保持，auto(grow) 拉伸填满剩余主轴空间。
+    ///
+    /// # size_hint 语义（重要契约，踩坑总结）
+    /// 子组件 size_hint 返回的宽高有三种语义，取决于消费方：
+    /// - **flex 布局（本函数）**：主轴尺寸 **> 1.0 视为 fixed 保持**；
+    ///   **≤ 1.0（含 0）视为 auto-grow**，按剩余空间比例拉伸填满。
+    ///   所以 auto 子组件在 flex 里应返回 0（不是固定值）。
+    /// - **ScrollContainer**：子组件尺寸 = 内容自然尺寸（size_hint 原样用），
+    ///   0 表示"内容宽 0"——auto 宽度的子组件必须返回内容尺寸，否则
+    ///   布局出 0 宽 → hit-test 点不中、渲染宽度 0。
+    /// - **hit-test**：rect 宽高 0 的组件永远点不中（rect.contains 失败）。
+    ///
+    /// 结论：**同一组件的 size_hint 必须同时满足三种消费方**——
+    /// flex 里 0 = grow，ScrollContainer 里 0 = 内容宽 0。
+    /// 解决：auto 组件在 ScrollContainer 里应返回内容尺寸（如 TodoList 返回
+    /// 行数 × 行高），而不是 0。
     pub fn distribute_flex_sizes(
         direction: Direction,
         sizes: &mut [(f32, f32)],
