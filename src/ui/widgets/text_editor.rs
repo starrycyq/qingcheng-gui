@@ -390,6 +390,14 @@ impl_component_base!(TextEditor {
                         self.cursor_visible = true;
                     }
                 }
+                Event::FileDrop { path } => {
+                    // 文件拖入：把路径插入光标处（文件路径引用场景）
+                    if self.focused {
+                        for ch in path.chars() {
+                            self.insert_char(ch);
+                        }
+                    }
+                }
                 Event::ImeCommit { text } => {
                     if self.focused {
                         self.delete_selection();
@@ -746,6 +754,19 @@ mod tests {
         e.select_all();
         assert_eq!(e.selection, Some(0));
         assert_eq!(e.cursor, 3);
+    }
+
+    #[test]
+    fn test_editor_file_drop() {
+        // 拖入文件：路径插入光标处
+        let mut e = TextEditor::new("ed1", "hello");
+        e.focused = true;
+        e.cursor = 0;
+        let events = vec![Event::FileDrop { path: "C:\\test\\file.txt".to_string() }];
+        e.update(0.0, &events);
+        // 路径插入到光标处（开头），原文本跟在后面
+        assert!(e.text().starts_with("C:\\test\\file.txt"));
+        assert!(e.text().ends_with("hello"));
     }
 
     #[test]

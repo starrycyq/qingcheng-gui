@@ -859,6 +859,14 @@ impl ApplicationHandler for AppState {
             WindowEvent::Resized(new_size) => {
                 self.handle_resize(new_size.width, new_size.height);
             }
+            WindowEvent::DroppedFile(path) => {
+                // 文件拖入：转发给组件树（文件管理器类应用的核心能力）
+                let event = Event::FileDrop {
+                    path: path.to_string_lossy().to_string(),
+                };
+                let _actions = self.component_tree.dispatch_event(&event);
+                self.request_redraw();
+            }
             WindowEvent::CursorMoved { position, .. } => {
                 let x = position.x as f32 / self.scale_factor;
                 let y = position.y as f32 / self.scale_factor;

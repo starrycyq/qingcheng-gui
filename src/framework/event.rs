@@ -166,6 +166,8 @@ pub enum Event {
     ImeDisabled,
     FocusIn,
     FocusOut,
+    /// 文件拖入（Windows 拖放）
+    FileDrop { path: String },
     WindowResize { width: f32, height: f32 },
 }
 
