@@ -477,6 +477,36 @@ impl_component_base!(TextEditor {
                         Key::A if modifiers.ctrl => {
                             self.select_all();
                         }
+                        Key::C if modifiers.ctrl => {
+                            // 复制选区（无选区则复制当前行）
+                            let text = match self.selection {
+                                Some(a) => {
+                                    let lo = a.min(self.cursor);
+                                    let hi = a.max(self.cursor);
+                                    if lo == hi {
+                                        let (line, _) = self.split_offset(self.cursor);
+                                        self.lines[line].clone()
+                                    } else {
+                                        let full: Vec<char> = self.text().chars().collect();
+                                        full[lo..hi].iter().collect()
+                                    }
+                                }
+                                None => {
+                                    let (line, _) = self.split_offset(self.cursor);
+                                    self.lines[line].clone()
+                                }
+                            };
+                            crate::clipboard::set_text(&text);
+                        }
+                        Key::V if modifiers.ctrl => {
+                            // 粘贴：插入剪贴板文本
+                            if let Some(pasted) = crate::clipboard::get_text() {
+                                self.delete_selection();
+                                for ch in pasted.chars() {
+                                    self.insert_char(ch);
+                                }
+                            }
+                        }
                         Key::Tab => {}
                         _ => {}
                         } // close match key

@@ -47,6 +47,7 @@
 
 pub mod app;
 pub mod child_ops;
+pub mod clipboard;
 pub mod error;
 pub mod file_dialog;
 pub mod framework;
@@ -60,6 +61,7 @@ pub mod ui;
 pub mod prelude {
     pub use crate::app::{App, WindowConfig, request_toast};
     pub use crate::child_ops::{request_add_child, request_remove_child};
+    pub use crate::clipboard::{get_text, set_text};
     pub use crate::error::{QcError, QcResult};
     pub use crate::file_dialog::{open_file, pick_directory, save_file};
     pub use crate::framework::{
