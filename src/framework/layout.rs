@@ -104,7 +104,7 @@ impl Layout {
     pub fn flex_row() -> Self {
         Layout::Flex {
             direction: Direction::Horizontal,
-            align: Align::Start,
+            align: Align::Stretch,
             justify: Justify::Start,
             gap: 0.0,
             wrap: false,
@@ -114,7 +114,7 @@ impl Layout {
     pub fn flex_col() -> Self {
         Layout::Flex {
             direction: Direction::Vertical,
-            align: Align::Start,
+            align: Align::Stretch,
             justify: Justify::Start,
             gap: 0.0,
             wrap: false,
@@ -472,10 +472,6 @@ impl LayoutEngine {
             .map(|s| get_main(s))
             .sum();
         let grow_count = sizes.iter().filter(|s| get_main(s) <= 0.0).count();
-        // ratio 项（0<m<=1）与 auto 项（m<=0）共享剩余空间：
-        // ratio 视为 grow=m，auto 视为 grow=1，总 grow = ratio_total + grow_count。
-        // 按各自 grow/total_grow 分配，避免两个分组各自占用整份 available 导致溢出。
-        // 当 grow_count == 0 时 total_grow == ratio_total，与既有归一化语义完全一致。
         let total_grow = ratio_total + grow_count as f32;
 
         for s in sizes.iter_mut() {

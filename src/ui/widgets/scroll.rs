@@ -413,16 +413,16 @@ impl Component for ScrollContainer {
     }
 
     fn size_hint(&self) -> Size {
-        // 如果明确设置了 size 且有效，优先使用
+        // auto 布局：宽高未设返回 (0,0)，让父容器 distribute_grow 拉伸填满。
+        // flex_col 默认 align=Stretch（已修）让宽度链不塌；高度链靠 size_hint 0 让 distribute grow。
+        // 之前高度固定 200 导致 ScrollContainer 不填满父容器剩余空间（日志页 log_scroll 高度 200 不填满）。
+        if self.base.size.width <= 0.0 && self.base.size.height <= 0.0 {
+            return Size::new(0.0, 0.0);
+        }
         if self.base.size.width > 0.0 || self.base.size.height > 0.0 {
             return Size::new(self.base.size.width, self.base.size.height);
         }
-        // 否则使用 rect 的尺寸
-        if self.base.rect.w > 0.0 || self.base.rect.h > 0.0 {
-            return Size::new(self.base.rect.w, self.base.rect.h);
-        }
-        // 默认滚动容器尺寸
-        Size::new(400.0, 200.0)
+        Size::new(0.0, 0.0)
     }
 
     fn update(&mut self, dt: f32, events: &[Event]) -> Vec<Action> {

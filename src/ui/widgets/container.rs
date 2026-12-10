@@ -1,5 +1,5 @@
 use crate::framework::{
-    Action, Component, ComponentBase, Direction, Event, Layout, LayoutEngine, MouseButton,
+    Action, Align, Component, ComponentBase, Direction, Event, Layout, LayoutEngine, MouseButton,
     Padding, Rect, Rgba, Size, Style,
 };
 use crate::renderer::Renderer;
@@ -159,7 +159,7 @@ impl Container {
                     }
                 }
             }
-            Layout::Absolute { .. } => {
+             Layout::Absolute { .. } => {
                 for child in self.children.iter_mut() {
                     let rel = child.relative_rect();
                     let abs = Rect::new(rect.x + rel.x, rect.y + rel.y, rel.w, rel.h);
@@ -387,17 +387,18 @@ impl Component for Container {
 
         // 每个维度独立判断：
         // - size > 0 → 使用固定值
-        // - 0 < size <= 1 → 比例因子（flex grow）
-        // - size == 0 → 返回 0（让 flex 引擎 auto grow；非 flex 场景需显式设尺寸）
+        // - size == 0 → 使用内容尺寸（auto：子组件内容撑开）
+        // 之前忽略内容尺寸直接返回 0，导致 auto Container（flex_row 日志行等）
+        // size_hint 恒 (0,0) → ScrollContainer 堆叠 cursor 不累加 → 全叠 y=0。
         let w = if self.base.size.width > 0.0 {
             self.base.size.width
         } else {
-            0.0
+            _content_w
         };
         let h = if self.base.size.height > 0.0 {
             self.base.size.height
         } else {
-            0.0
+            _content_h
         };
 
         Size::new(w, h)

@@ -115,8 +115,9 @@ impl Table {
 
 impl_component_base!(Table {
     fn size_hint(&self) -> crate::framework::Size {
-        // 显式高度优先；未设高度时 auto = 内容总高度（表头 + 行），
-        // 保证 ScrollContainer 能拿到真实内容尺寸显示滚动条
+        // auto 布局：宽度未设返回 0（让父容器 distribute_grow 拉伸填满），
+        // 高度返回内容总高（表头+行）——单独用时 distribute fixed 给高度，
+        // 在 ScrollContainer 内时高度由 ScrollContainer apply_layout 用 Table rect 计算。
         let h = if self.base.size.height > 0.0 {
             self.base.size.height
         } else {
@@ -125,7 +126,7 @@ impl_component_base!(Table {
         let w = if self.base.size.width > 0.0 {
             self.base.size.width
         } else {
-            400.0
+            0.0
         };
         crate::framework::Size::new(w, h)
     }
@@ -258,7 +259,8 @@ mod tests {
         let mut t = Table::new("tbl", vec!["A"]).with_rows(vec![vec!["1"]]);
         t.base.size = crate::framework::Size::new(0.0, 0.0); // 清默认 size，让 size_hint 按内容估算
         let hint = t.size_hint();
-        // auto 高度 = 表头 36 + 1 行 32
+        // auto 宽度 0（grow），高度 = 表头 36 + 1 行 32
+        assert!((hint.width - 0.0).abs() < 0.001);
         assert!((hint.height - 68.0).abs() < 0.001);
     }
 }
