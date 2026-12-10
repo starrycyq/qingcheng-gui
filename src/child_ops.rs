@@ -59,7 +59,11 @@ pub fn request_remove_child(parent_id: String, child_id: String) {
 }
 
 /// 处理所有待处理的子组件增删请求（由框架 `update_frame` 调用）
-pub(crate) fn process_child_requests(tree: &mut crate::framework::ComponentTree) {
+/// 处理线程局部的子组件增删请求。返回是否有实际变更（用于焦点序重建）。
+pub(crate) fn process_child_requests(
+    tree: &mut crate::framework::ComponentTree,
+) -> bool {
+    let mut changed = false;
     CHILD_REQUESTS.with(|reqs| {
         let requests = reqs.borrow_mut().drain(..).collect::<Vec<_>>();
         for req in requests {
@@ -68,17 +72,23 @@ pub(crate) fn process_child_requests(tree: &mut crate::framework::ComponentTree)
                     if let Some(parent) = tree.find_component_mut(&parent_id) {
                         if let Some(children) = parent.children_mut() {
                             children.push(child);
+                            changed = true;
                         }
                     }
                 }
                 ChildRequest::Remove { parent_id, child_id } => {
                     if let Some(parent) = tree.find_component_mut(&parent_id) {
-                        if let Some(children) = parent.children_mut() {
-                            children.retain(|c| c.id() != child_id.as_str());
+                    if let Some(children) = parent.children_mut() {
+                        let before = children.len();
+                        children.retain(|c| c.id() != child_id.as_str());
+                        if children.len() != before {
+                            changed = true;
                         }
+                    }
                     }
                 }
             }
         }
     });
+    changed
 }

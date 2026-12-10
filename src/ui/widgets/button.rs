@@ -1,5 +1,5 @@
 use crate::framework::{
-    Action, Animation, ComponentBase, Easing, Event, Interactive, MouseButton, Rect, Rgba,
+    Action, Animation, ComponentBase, Easing, Event, Interactive, Key, MouseButton, Rect, Rgba,
     Shadow, Style,
 };
 use crate::impl_component_base;
@@ -275,6 +275,19 @@ impl_component_base!(Button {
                         });
                     }
                 }
+                Event::KeyDown { key, .. } => {
+                    // 键盘激活：聚焦时 Enter/Space 触发点击（Tab 导航后可操作）
+                    if self.focused && matches!(key, Key::Enter | Key::Space) {
+                        self.press_anim.set_target(1.0);
+                        if let Some(ref cb) = self.on_click {
+                            cb();
+                        }
+                        actions.push(Action::Clicked {
+                            component_id: self.base.id.clone(),
+                        });
+                        self.press_anim.set_target(0.0);
+                    }
+                }
                 _ => {}
             }
         }
@@ -512,7 +525,7 @@ impl Interactive for Button {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::framework::{Component, Event, MouseButton};
+    use crate::framework::{Component, Event, Key, Modifiers, MouseButton};
     use std::cell::Cell;
     use std::rc::Rc;
 
@@ -591,6 +604,33 @@ mod tests {
         ];
         btn.update(0.0, &events);
         assert!(called.get());
+    }
+
+    #[test]
+    fn test_button_keyboard_activation() {
+        // Tab 聚焦后 Enter/Space 触发点击
+        let mut btn = make_button("btn1");
+        btn.base.rect = Rect::new(0.0, 0.0, 120.0, 40.0);
+        btn.focused = true;
+
+        let called = Rc::new(Cell::new(false));
+        let called_clone = Rc::clone(&called);
+        btn.on_click = Some(Box::new(move || { called_clone.set(true); }));
+
+        let events = vec![Event::KeyDown { key: Key::Enter, modifiers: Modifiers::default() }];
+        let actions = btn.update(0.0, &events);
+        assert!(called.get());
+        assert_eq!(actions.len(), 1);
+        assert!(matches!(actions[0], Action::Clicked { .. }));
+
+        // Space 同样触发
+        let called2 = Rc::new(Cell::new(false));
+        let called2_clone = Rc::clone(&called2);
+        btn.on_click = Some(Box::new(move || { called2_clone.set(true); }));
+        let events = vec![Event::KeyDown { key: Key::Space, modifiers: Modifiers::default() }];
+        let actions = btn.update(0.0, &events);
+        assert!(called2.get());
+        assert_eq!(actions.len(), 1);
     }
 
     #[test]

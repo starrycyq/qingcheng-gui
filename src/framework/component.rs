@@ -594,7 +594,7 @@ impl ComponentTree {
         }
     }
 
-    fn rebuild_focus_order(&mut self) {
+    pub fn rebuild_focus_order(&mut self) {
         self.focus_order.clear();
         if let Some(root) = &self.root {
             Self::collect_focusable(root.as_ref(), &mut self.focus_order);

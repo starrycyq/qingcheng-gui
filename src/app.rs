@@ -475,8 +475,11 @@ impl AppState {
             self.toast_manager.show(&msg, toast_type);
         }
 
-        // 处理子组件增删请求——事件回调通过 request_add_child/request_remove_child 设置
-        crate::child_ops::process_child_requests(&mut self.component_tree);
+        // 处理子组件增删请求——事件回调通过 request_add_child/request_remove_child 设置。
+        // 变更后重建焦点序：Tab 导航要覆盖运行时增删的组件
+        if crate::child_ops::process_child_requests(&mut self.component_tree) {
+            self.component_tree.rebuild_focus_order();
+        }
 
         // 布局 Toast（右上角）
         if let Some(window) = self.window.as_ref() {
