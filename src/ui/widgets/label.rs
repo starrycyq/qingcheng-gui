@@ -97,10 +97,24 @@ impl Label {
         self
     }
 
+    /// 链式设置字体样式（Regular/Bold/Italic/BoldItalic）
+    pub fn with_font_style(mut self, style: crate::text::FontStyle) -> Self {
+        self.base.style.text_style.font_style = style;
+        self.cache_dirty = true;
+        self
+    }
+
     #[allow(dead_code)]
     pub fn with_rect(mut self, x: f32, y: f32, w: f32, h: f32) -> Self {
         self.base.rect = Rect::new(x, y, w, h);
         self.base.relative_rect = Rect::new(x, y, w, h);
+        self.cache_dirty = true;
+        self
+    }
+
+    /// 链式设置尺寸（flex 布局下 width/height 为 0 表示 auto 拉伸）
+    pub fn with_size(mut self, w: f32, h: f32) -> Self {
+        self.base.size = crate::framework::Size::new(w, h);
         self.cache_dirty = true;
         self
     }

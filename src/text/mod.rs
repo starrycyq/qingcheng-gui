@@ -389,7 +389,24 @@ impl TextRenderer {
         let font_result = FontFamily::from_single_file(font_path);
         match font_result {
             Ok(family) => {
-                fonts.insert(default_font.clone(), family);
+                // 尝试加载配套粗体（msyh.ttc → msyhbd.ttc 等命名规律），
+                // 成功则 Bold 样式生效；失败退化为仅 regular
+                let loaded = match find_bold_font(font_path) {
+                    Some(bold_path) => match FontFamily::from_files(
+                        font_path,
+                        Some(&bold_path),
+                        None,
+                        None,
+                    ) {
+                        Ok(f) => f,
+                        Err(e) => {
+                            eprintln!("Font warning: bold load failed ({e}), using regular only");
+                            family
+                        }
+                    },
+                    None => family,
+                };
+                fonts.insert(default_font.clone(), loaded);
             }
             Err(e) => {
                 eprintln!("Font warning: {} - using system font search", e);
@@ -1035,6 +1052,23 @@ impl TextRenderer {
 
 /// 探测系统默认字体路径（跨平台）
 ///
+/// 在 regular 字体同目录寻找配套粗体（命名规律：stem + bd/b/bold）。
+/// Windows 微软雅黑 msyh.ttc → msyhbd.ttc；找不到返回 None。
+pub fn find_bold_font(regular: &str) -> Option<String> {
+    let path = Path::new(regular);
+    let dir = path.parent()?;
+    let stem = path.file_stem()?.to_string_lossy().to_string();
+    let ext = path.extension()?.to_string_lossy().to_string();
+    for suffix in ["bd", "b", "-bold", "bold"] {
+        let candidate = format!("{stem}{suffix}.{ext}");
+        let full = dir.join(&candidate);
+        if full.exists() {
+            return Some(full.to_string_lossy().to_string());
+        }
+    }
+    None
+}
+
 /// 按优先级尝试：
 /// - Windows: 微软雅黑 > 黑体 > Arial
 /// - macOS: PingFang SC > Hiragino Sans GB > Helvetica
