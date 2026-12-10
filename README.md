@@ -20,6 +20,9 @@
 - **事件分发** - MouseDown/MouseUp hit-test 精确分发 + 冒泡，MouseMove 广播 hover 检测
 - **文件对话框** - 跨平台打开/保存/选择目录（`open_file` / `save_file` / `pick_directory`）
 - **国际化** - 简单翻译机制（`set_locale` / `tr`），内置中英双语
+- **键盘导航** - Tab/Shift+Tab 焦点循环，聚焦按钮 Enter/Space 激活，焦点序随运行时增删重建
+- **剪贴板** - Win32 FFI 读写（`set_text` / `get_text`），TextEditor 支持 Ctrl+C / Ctrl+V
+- **文件拖放** - `Event::FileDrop` 转发 winit 拖放事件，TextEditor 拖入文件插入路径
 
 ## 已知限制
 

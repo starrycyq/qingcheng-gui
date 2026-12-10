@@ -801,7 +801,7 @@ scroll.add_child(Box::new(table));
 | `text` | `(&self) -> String` | 获取全文（\n 连接） |
 | `set_text` | `(&mut self, text: &str)` | 设置全文（光标移到末尾） |
 
-编辑能力（内部实现，键盘事件驱动）：字符插入、Enter 换行、Backspace/Delete 删除（含跨行合并）、方向键/Home/End/PageUp/PageDown 移动、Shift+方向扩展选区、Ctrl+A 全选、鼠标点击定位 + 拖拽选区、选区高亮、IME 中文输入、光标闪烁。
+编辑能力（内部实现，键盘事件驱动）：字符插入、Enter 换行、Backspace/Delete 删除（含跨行合并）、方向键/Home/End/PageUp/PageDown 移动、Shift+方向扩展选区、Ctrl+A 全选、Ctrl+C 复制 / Ctrl+V 粘贴（剪贴板 Win32 FFI）、鼠标点击定位 + 拖拽选区、选区高亮、IME 中文输入、光标闪烁、`Event::FileDrop` 文件拖入插入路径。
 
 ```rust
 use qingcheng_gui::prelude::*;
