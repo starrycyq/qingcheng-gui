@@ -9,6 +9,7 @@ pub mod label;
 pub mod scroll;
 pub mod select;
 pub mod slider;
+pub mod table;
 pub mod tabs;
 pub mod toast;
 
@@ -24,5 +25,6 @@ pub use label::*;
 pub use scroll::*;
 pub use select::*;
 pub use slider::*;
+pub use table::*;
 pub use tabs::*;
 pub use toast::*;
