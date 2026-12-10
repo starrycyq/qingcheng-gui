@@ -28,3 +28,5 @@ pub use slider::*;
 pub use table::*;
 pub use tabs::*;
 pub use toast::*;
+pub mod text_editor;
+pub use text_editor::*;
