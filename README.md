@@ -11,7 +11,7 @@
 
 - **清诚设计系统** - 火焰与生长双主题，完整的 10 阶色阶体系
 - **高性能渲染** - OpenGL 3.3 硬件加速，SDF 距离场抗锯齿圆角、高斯模糊阴影
-- **15 个核心组件** - Button / Label / Input / Checkbox / Slider / Select / Container / ScrollContainer / Tabs / Dialog / Toast / Badge / Image / Table / Tabs
+- **16 个核心组件** - Button / Label / Input / Checkbox / Slider / Select / Container / ScrollContainer / Tabs / Dialog / Toast / Badge / Image / Table / TextEditor / Tabs
 - **Flex 布局引擎** - 支持 Wrap 换行、Grid、Stack、Absolute 四种布局
 - **流畅动画** - 17 种缓动函数 + 循环/Yoyo/无限循环
 - **高级文本** - 阴影、描边、发光、渐变效果，支持中文与 IME 输入

@@ -60,6 +60,12 @@ impl TextEditor {
         }
     }
 
+    /// 链式设置尺寸（0 为 auto）
+    pub fn with_size(mut self, w: f32, h: f32) -> Self {
+        self.base.size = crate::framework::Size::new(w, h);
+        self
+    }
+
     /// 全文（\n 连接）
     pub fn text(&self) -> String {
         self.lines.join("\n")

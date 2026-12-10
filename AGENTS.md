@@ -213,7 +213,7 @@ fn main() {
 }
 ```
 
-## 14 个组件速查
+## 15 个组件速查
 
 | 组件 | new 签名 | 常用 builder |
 |------|----------|-------------|
@@ -226,6 +226,7 @@ fn main() {
 | Container | `new(id)` | `with_rect`, `with_layout`, `clickable`, `on_click`, `add_child` |
 | ScrollContainer | `new(id)` | `with_rect`, `add_child` |
 | Table | `new(id, headers)` | `with_rows`, `with_row_height`, `with_cell_foreground`（套 ScrollContainer 滚动） |
+| TextEditor | `new(id, text)` | `with_size`, `set_text`（多行编辑/选区/IME） |
 | Tabs | `new(id)` | `with_tabs`, `with_position`, `with_type`, `add_child` |
 | Dialog | `new(id, title, message)` | `with_type`, `add_button` |
 | Toast | `new(id, message, type)` | 用 ToastManager.show() 管理 |

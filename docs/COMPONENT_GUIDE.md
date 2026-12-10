@@ -786,6 +786,31 @@ let table = Table::new("tasks", vec!["任务", "进度", "状态"])
 scroll.add_child(Box::new(table));
 ```
 
+### TextEditor 多行文本编辑器
+
+多行编辑：行缓冲 + 光标 + 选区 + 键盘/鼠标编辑 + IME 输入法。
+
+- 构造：`TextEditor::new(id: &str, text: &str) -> Self`
+- 默认尺寸：400 x 200
+- 默认样式：页面底色背景，padding 8
+
+实例方法：
+
+| 方法 | 签名 | 说明 |
+|------|------|------|
+| `text` | `(&self) -> String` | 获取全文（\n 连接） |
+| `set_text` | `(&mut self, text: &str)` | 设置全文（光标移到末尾） |
+
+编辑能力（内部实现，键盘事件驱动）：字符插入、Enter 换行、Backspace/Delete 删除（含跨行合并）、方向键/Home/End/PageUp/PageDown 移动、Shift+方向扩展选区、Ctrl+A 全选、鼠标点击定位 + 拖拽选区、选区高亮、IME 中文输入、光标闪烁。
+
+```rust
+use qingcheng_gui::prelude::*;
+
+let mut editor = TextEditor::new("editor", "初始文本")
+    .with_size(560.0, 300.0);
+root.add_child(Box::new(editor));
+```
+
 ### Image 图片
 
 图片显示组件，支持从文件或字节数据加载，多种缩放模式。
