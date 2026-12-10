@@ -213,18 +213,19 @@ fn main() {
 }
 ```
 
-## 13 个组件速查
+## 14 个组件速查
 
 | 组件 | new 签名 | 常用 builder |
 |------|----------|-------------|
-| Button | `new(id, text)` | `with_rect`, `on_click`, `with_disabled`, `with_icon` |
-| Label | `new(id, text)` | `with_rect`, `with_text_size`, `with_foreground` |
+| Button | `new(id, text)` | `with_rect`, `with_size`, `on_click`, `with_disabled`, `with_icon` |
+| Label | `new(id, text)` | `with_rect`, `with_size`, `with_text_size`, `with_foreground`, `with_font_style`, `with_overflow`（Wrap 自动断行） |
 | Input | `new(id, placeholder)` | `with_rect`, `with_value`, `on_change`, `on_submit` |
 | Checkbox | `new(id, label)` | `with_rect`, `on_toggle`, `checked` |
 | Slider | `new(id)` | `with_rect`, `range`, `value`, `on_change` |
 | Select | `new(id, placeholder)` | `with_rect`, `with_options`, `on_change` |
 | Container | `new(id)` | `with_rect`, `with_layout`, `clickable`, `on_click`, `add_child` |
 | ScrollContainer | `new(id)` | `with_rect`, `add_child` |
+| Table | `new(id, headers)` | `with_rows`, `with_row_height`, `with_cell_foreground`（套 ScrollContainer 滚动） |
 | Tabs | `new(id)` | `with_tabs`, `with_position`, `with_type`, `add_child` |
 | Dialog | `new(id, title, message)` | `with_type`, `add_button` |
 | Toast | `new(id, message, type)` | 用 ToastManager.show() 管理 |

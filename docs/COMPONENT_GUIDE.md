@@ -357,9 +357,11 @@ let disabled_btn = Button::new("cancel", "取消")
 | `with_rect` | `(x: f32, y: f32, w: f32, h: f32) -> Self` | 设置位置和尺寸 |
 | `with_line_height` | `(line_height: f32) -> Self` | 设置行高倍数（最小 1.0） |
 | `with_max_lines` | `(max_lines: usize) -> Self` | 设置最大行数（0 为不限制） |
-| `with_overflow` | `(overflow: TextOverflow) -> Self` | 设置截断方式 |
+| `with_overflow` | `(overflow: TextOverflow) -> Self` | 设置截断方式（`Wrap` 为按容器宽度自动断行） |
 | `with_decoration` | `(decoration: TextDecoration) -> Self` | 设置文本装饰 |
 | `with_text_shadow` | `(color: [f32; 4]) -> Self` | 设置文字阴影 |
+| `with_size` | `(w: f32, h: f32) -> Self` | 链式设置尺寸（0 为 auto） |
+| `with_font_style` | `(style: FontStyle) -> Self` | 设置字体样式（Regular / Bold / Italic / BoldItalic） |
 
 实例方法：
 
@@ -746,6 +748,42 @@ for i in 0..50 {
 }
 
 scroll.auto_content_size();
+```
+
+### Table 表格
+
+简单表格：表头 + 斑马纹数据行，列宽均分。行数多时套 `ScrollContainer` 滚动。
+
+- 构造：`Table::new(id: &str, headers: Vec<&str>) -> Self`
+- 默认尺寸：宽 400（auto），高度 = 表头 36 + 行数 x 行高（未显式设高度时），保证外层滚动容器拿到真实内容尺寸
+- 默认样式：页面底色背景，行高 32
+
+链式方法：
+
+| 方法 | 签名 | 说明 |
+|------|------|------|
+| `with_rows` | `(rows: Vec<Vec<&str>>) -> Self` | 设置数据行（每行单元格数可与表头不同，不足补空） |
+| `with_row_height` | `(h: f32) -> Self` | 设置行高（最小 16，默认 32） |
+| `with_cell_foreground` | `(color: Rgba) -> Self` | 设置单元格文字颜色 |
+
+实例方法：
+
+| 方法 | 签名 | 说明 |
+|------|------|------|
+| `content_height` | `(&self) -> f32` | 内容总高度（表头 + 所有行） |
+
+```rust
+use qingcheng_gui::prelude::*;
+
+// 表格套滚动容器：数据多时滚动查看
+let scroll = ScrollContainer::new("scroll");
+let table = Table::new("tasks", vec!["任务", "进度", "状态"])
+    .with_rows(vec![
+        vec!["素材整理", "80%", "进行中"],
+        vec!["文档撰写", "100%", "已完成"],
+    ])
+    .with_row_height(32.0);
+scroll.add_child(Box::new(table));
 ```
 
 ### Image 图片
