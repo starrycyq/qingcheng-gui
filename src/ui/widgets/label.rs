@@ -44,6 +44,8 @@ pub struct Label {
     cached_lines: Vec<String>,
     /// 缓存是否过期
     cache_dirty: bool,
+    /// Wrap 模式下上次断行用的容器宽度（宽度变化时重建缓存）
+    wrap_width: f32,
 }
 
 impl Label {
@@ -66,6 +68,7 @@ impl Label {
             text_shadow: None,
             cached_lines: Vec::new(),
             cache_dirty: true,
+            wrap_width: 0.0,
         };
         label.rebuild_cache();
         label
@@ -156,19 +159,42 @@ impl Label {
         // 按换行符分割
         let raw_lines: Vec<&str> = self.text.split('\n').collect();
 
-        match self.overflow {
-            TextOverflow::Wrap => {
-                // 自动换行：简化实现，按字符宽度估算
-                for line in raw_lines {
-                    if line.is_empty() {
-                        self.cached_lines.push(String::new());
-                        continue;
+            match self.overflow {
+                TextOverflow::Wrap => {
+                    // 自动换行：按容器可用宽度断行（宽度未知时退化为单行）
+                    let usable_w = {
+                        let w = self.base.rect.w;
+                        if w > 1.0 {
+                            (w - self.base.style.padding.left - self.base.style.padding.right).max(1.0)
+                        } else {
+                            f32::MAX
+                        }
+                    };
+                    let font_size = self.base.style.text_style.size;
+                    for line in raw_lines {
+                        if line.is_empty() {
+                            self.cached_lines.push(String::new());
+                            continue;
+                        }
+                        // 字符宽度估算与 size_hint 一致：CJK≈font_size，ASCII≈0.6*font_size
+                        let mut current = String::new();
+                        let mut current_w = 0.0f32;
+                        for ch in line.chars() {
+                            let cw = if (ch as u32) > 127 {
+                                font_size
+                            } else {
+                                font_size * 0.6
+                            };
+                            if current_w + cw > usable_w && !current.is_empty() {
+                                self.cached_lines.push(std::mem::take(&mut current));
+                                current_w = 0.0;
+                            }
+                            current.push(ch);
+                            current_w += cw;
+                        }
+                        self.cached_lines.push(current);
                     }
-                    // 简单处理：如果单行太长，拆分成多行
-                    // 实际应该根据字体和容器宽度计算
-                    self.cached_lines.push(line.to_string());
                 }
-            }
             TextOverflow::Ellipsis => {
                 // 省略号处理：仅保留第一行并添加省略号
                 if let Some(first) = raw_lines.first() {
@@ -203,6 +229,12 @@ impl Label {
             }
         }
 
+        // 记录本次断行宽度（可用宽度），供 update() 判断宽度是否变化
+        self.wrap_width = (self.base.rect.w
+            - self.base.style.padding.left
+            - self.base.style.padding.right)
+            .max(0.0);
+
         self.cache_dirty = false;
     }
 }
@@ -226,7 +258,28 @@ impl_component_base!(Label {
             }).sum::<f32>()
         }).fold(0.0f32, f32::max);
         // 多行高度：首行 1.2em + 后续行 line_height * em
-        let text_height = if lines.len() > 1 {
+        // Wrap 模式且容器宽度已知：按断行后的行数估算高度
+        let text_height = if self.overflow == TextOverflow::Wrap
+            && self.base.rect.w > 1.0
+        {
+            let usable_w =
+                (self.base.rect.w - self.base.style.padding.left - self.base.style.padding.right)
+                    .max(1.0);
+            let mut line_count = 0usize;
+            for line in &lines {
+                if line.is_empty() {
+                    line_count += 1;
+                    continue;
+                }
+                let line_w = line.chars().map(|c| {
+                    if (c as u32) > 127 { font_size } else { font_size * 0.6 }
+                }).sum::<f32>();
+                line_count += (line_w / usable_w).ceil().max(1.0) as usize;
+            }
+            let first_line_h = font_size * 1.2;
+            let remaining_h = (line_count.saturating_sub(1)) as f32 * font_size * self.line_height;
+            first_line_h + remaining_h
+        } else if lines.len() > 1 {
             let first_line_h = font_size * 1.2;
             let remaining_h = (lines.len() - 1) as f32 * font_size * self.line_height;
             first_line_h + remaining_h
@@ -237,6 +290,14 @@ impl_component_base!(Label {
     }
 
     fn update(&mut self, _dt: f32, _events: &[Event]) -> Vec<crate::framework::Action> {
+        // Wrap 模式：容器宽度变化时重建断行缓存（断行结果依赖宽度）
+        if self.overflow == TextOverflow::Wrap
+            && self.base.rect.w > 1.0
+            && (self.base.rect.w - self.base.style.padding.left - self.base.style.padding.right)
+                != self.wrap_width
+        {
+            self.cache_dirty = true;
+        }
         if self.cache_dirty {
             self.rebuild_cache();
         }
@@ -410,6 +471,44 @@ mod tests {
         assert_eq!(l.cached_lines.len(), 2);
         assert_eq!(l.cached_lines[0], "Line1");
         assert_eq!(l.cached_lines[1], "Line2");
+    }
+
+    #[test]
+    fn test_label_wrap_breaks_long_line() {
+        // 窄容器（100px）+ 长文本：Wrap 应断成多行
+        let long_text = "清诚 GUI 框架是一个用 Rust 编写的轻量级图形界面库，目标是让每个人都能快速做出自己的小工具。";
+        let mut l = Label::new("wrap1", &long_text)
+            .with_overflow(TextOverflow::Wrap)
+            .with_text_size(14.0);
+        // 模拟布局赋值后再 update（宽度变化触发重建）
+        l.base.rect = Rect::new(0.0, 0.0, 100.0, 0.0);
+        l.update(0.0, &[]);
+        // 100px 宽、14px 字号：中文每字约 14px，一行约 7 字，44 字应断成 7+ 行
+        assert!(l.cached_lines.len() >= 6, "wrap 应断成多行，实际 {} 行", l.cached_lines.len());
+        // 每行宽度不应超过容器宽度太多（估算口径允许少量误差）
+        for line in &l.cached_lines {
+            let w: f32 = line.chars().map(|c| {
+                if (c as u32) > 127 { 14.0 } else { 14.0 * 0.6 }
+            }).sum();
+            assert!(w <= 100.0 + 14.0, "行宽 {} 超容器", w);
+        }
+        // 无字符丢失：所有断行拼接后与原文一致（忽略换行差异）
+        let rejoined = l.cached_lines.join("");
+        assert!(rejoined.contains("轻量级图形界面库"));
+    }
+
+    #[test]
+    fn test_label_wrap_size_hint_height() {
+        // Wrap 模式下 size_hint 高度应按断行行数增长
+        let long_text = "这是一段很长很长的文本".repeat(10);
+        let mut l = Label::new("wrap2", &long_text)
+            .with_overflow(TextOverflow::Wrap)
+            .with_text_size(14.0);
+        l.base.size = crate::framework::Size::new(0.0, 0.0); // 清默认 size，让 size_hint 按内容估算
+        l.base.rect = Rect::new(0.0, 0.0, 100.0, 0.0);
+        let hint = l.size_hint();
+        // 100px 宽、140 字，应折成 10+ 行，高度显著大于单行
+        assert!(hint.height > 100.0, "wrap 高度应显著增长，实际 {}", hint.height);
     }
 
     #[test]
