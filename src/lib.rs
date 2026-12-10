@@ -58,7 +58,7 @@ pub mod ui;
 
 /// 常用类型和 trait 的便捷导入
 pub mod prelude {
-    pub use crate::app::{App, WindowConfig};
+    pub use crate::app::{App, WindowConfig, request_toast};
     pub use crate::error::{QcError, QcResult};
     pub use crate::file_dialog::{open_file, pick_directory, save_file};
     pub use crate::framework::{

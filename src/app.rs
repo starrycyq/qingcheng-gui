@@ -3,7 +3,7 @@
 //! ```rust
 //! use qingcheng_gui::prelude::*;
 //!
-//! App::new("我的应用", 800, 600).run(|root, toast, _dialog| {
+//! App::new("我的应用", 800, 600).run(|root, toast, _dialog, _toast_req| {
 //!     let mut btn = Button::new("btn", "点我")
 //!         .with_rect(50.0, 50.0, 120.0, 40.0)
 //!         .on_click(|| println!("Hello!"));
@@ -12,6 +12,7 @@
 //! ```
 
 use std::num::NonZeroU32;
+use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use glow::Context;
@@ -31,7 +32,7 @@ use winit::window::{CursorIcon, Window, WindowId};
 
 use crate::framework::{Action, ComponentTree, Event, Key, MouseButton, qingcheng};
 use crate::renderer::Renderer;
-use crate::ui::widgets::{Container, DialogManager, ToastManager};
+use crate::ui::widgets::{Container, DialogManager, ToastManager, ToastType};
 
 // ==================== 窗口配置 ====================
 
@@ -126,7 +127,7 @@ impl App {
     /// `build_ui` 接收根容器和 toast/dialog 管理器，用于构建界面
     pub fn run(
         self,
-        build_ui: impl FnOnce(&mut Container, &mut ToastManager, &mut DialogManager) + 'static,
+        build_ui: impl FnOnce(&mut Container, &mut ToastManager, &mut DialogManager, &Arc<Mutex<Option<(String, ToastType)>>>) + 'static,
     ) {
         // 初始化日志
         let _ = env_logger::try_init();
@@ -141,7 +142,7 @@ impl App {
 
 // ==================== 内部运行时状态 ====================
 
-type UiBuilder = Box<dyn FnOnce(&mut Container, &mut ToastManager, &mut DialogManager)>;
+type UiBuilder = Box<dyn FnOnce(&mut Container, &mut ToastManager, &mut DialogManager, &Arc<Mutex<Option<(String, ToastType)>>>)>;
 
 struct AppState {
     config: WindowConfig,
@@ -157,6 +158,8 @@ struct AppState {
     component_tree: ComponentTree,
     toast_manager: ToastManager,
     dialog_manager: DialogManager,
+    /// Toast 请求——事件回调通过此机制触发 toast（回调是 'static，不能直接捕获 &mut ToastManager）
+    pub toast_request: Arc<Mutex<Option<(String, crate::ui::widgets::ToastType)>>>,
 
     // 输入状态
     mouse_x: f32,
@@ -188,10 +191,35 @@ struct AppState {
     scroll_dirty: bool,
 }
 
+/// 从事件回调中触发 toast 提示
+/// 事件回调是 'static 闭包，不能直接捕获 &mut ToastManager。
+/// 使用此方法从回调中请求 toast，框架会在下一帧 update 中处理。
+///
+/// # Example
+/// ```rust,no_run
+/// use qingcheng_gui::prelude::*;
+/// use qingcheng_gui::ui::widgets::ToastType;
+/// use std::sync::{Arc, Mutex};
+///
+/// // 在回调中：
+/// request_toast(
+///     Arc::clone(&toast_request),
+///     "保存成功".to_string(),
+///     ToastType::Success,
+/// );
+/// ```
+pub fn request_toast(
+    toast_request: Arc<Mutex<Option<(String, ToastType)>>>,
+    message: String,
+    toast_type: ToastType,
+) {
+    *toast_request.lock().unwrap() = Some((message, toast_type));
+}
+
 impl AppState {
     fn new(
         config: WindowConfig,
-        build_ui: impl FnOnce(&mut Container, &mut ToastManager, &mut DialogManager) + 'static,
+        build_ui: impl FnOnce(&mut Container, &mut ToastManager, &mut DialogManager, &Arc<Mutex<Option<(String, ToastType)>>>) + 'static,
     ) -> Self {
         let theme = config.theme;
         Self {
@@ -204,6 +232,7 @@ impl AppState {
             component_tree: ComponentTree::new(),
             toast_manager: ToastManager::new(),
             dialog_manager: DialogManager::new(),
+            toast_request: Arc::new(Mutex::new(None)),
             mouse_x: 0.0,
             mouse_y: 0.0,
             mouse_left_down: false,
@@ -332,7 +361,7 @@ impl AppState {
         root.base.style.background = qingcheng::neutral::C50;
 
         if let Some(build) = self.build_ui.take() {
-            build(&mut root, &mut self.toast_manager, &mut self.dialog_manager);
+            build(&mut root, &mut self.toast_manager, &mut self.dialog_manager, &self.toast_request);
         }
 
         self.component_tree.set_root(Box::new(root));
@@ -421,6 +450,11 @@ impl AppState {
 
         self.toast_manager.update(dt, &events);
         self.dialog_manager.update(dt, &events);
+
+        // 处理 toast 请求——事件回调通过 request_toast() 设置到此字段
+        if let Some((msg, toast_type)) = self.toast_request.lock().unwrap().take() {
+            self.toast_manager.show(&msg, toast_type);
+        }
 
         // 布局 Toast（右上角）
         if let Some(window) = self.window.as_ref() {
