@@ -445,7 +445,7 @@ impl AppState {
 
             // 每 30 帧更新一次标题（避免频繁更新标题栏导致闪烁）
             self.frame_count += 1;
-            if self.frame_count % 30 == 0 {
+            if self.frame_count.is_multiple_of(30) {
                 let stats = renderer.stats();
                 let title = format!(
                     "{} | FPS: {:.0} | render: {:.2}ms (max {:.2})",
