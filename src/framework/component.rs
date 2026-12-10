@@ -79,6 +79,10 @@ pub trait Component {
         // 1. 先尝试分发给子组件（从顶层开始，即后添加的先处理）
         if let Some(children) = self.children_mut() {
             for child in children.iter_mut().rev() {
+                // 不可见子组件跳过（隐藏的行不应收到事件）
+                if !child.is_visible() {
+                    continue;
+                }
                 if child.hit_test_for_event(event) {
                     let child_result = child.handle_event_bubbling(event);
                     result.actions.extend(child_result.actions);

@@ -77,7 +77,8 @@ pub mod prelude {
     };
     pub use crate::ui::widgets::{
         Badge, BadgeShape, BadgeVariant, Button, Checkbox, Container, Dialog, DialogButton,
-        DialogManager, DialogType, Image, ImageFit, Input, Label, ScrollContainer, Select,
+        DialogManager, DialogType, Image, ImageFit, Input, Label, ListView, NavigationView,
+        ScrollContainer, Select,
         SelectOption, Slider, TabItem, Table, TextEditor, Tabs, TabsPosition, TabsType, Toast,
         ToastManager, ToastType,
     };
