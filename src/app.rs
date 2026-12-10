@@ -178,6 +178,10 @@ struct AppState {
     frame_count: u64,
     is_occluded: bool,
 
+    // 渲染耗时统计（诊断用，标题栏显示）
+    render_time_ms: f32,
+    render_time_max_ms: f32,
+
     // 缩放因子
     scale_factor: f32,
 
@@ -248,6 +252,9 @@ impl AppState {
             force_redraw_frames: 2,
             frame_count: 0,
             is_occluded: false,
+
+            render_time_ms: 0.0,
+            render_time_max_ms: 0.0,
             scale_factor: 1.0,
             current_theme: theme,
             active_nav: 0,
@@ -413,6 +420,8 @@ impl AppState {
                 self.config.background,
             );
 
+        let render_start = std::time::Instant::now();
+
         // 正常渲染
         self.component_tree.render(renderer);
         self.toast_manager.render(renderer);
@@ -427,13 +436,20 @@ impl AppState {
 
         renderer.end_frame();
 
+        // 渲染耗时统计（诊断性能，标题栏显示）
+        let render_ms = render_start.elapsed().as_secs_f32() * 1000.0;
+        self.render_time_ms = render_ms;
+        if render_ms > self.render_time_max_ms {
+            self.render_time_max_ms = render_ms;
+        }
+
             // 每 30 帧更新一次标题（避免频繁更新标题栏导致闪烁）
             self.frame_count += 1;
             if self.frame_count % 30 == 0 {
                 let stats = renderer.stats();
                 let title = format!(
-                    "{} | FPS: {:.0} | {:.1}ms",
-                    self.config.title, stats.fps, stats.frame_time_ms
+                    "{} | FPS: {:.0} | render: {:.2}ms (max {:.2})",
+                    self.config.title, stats.fps, self.render_time_ms, self.render_time_max_ms
                 );
                 window.set_title(&title);
             }
@@ -977,13 +993,10 @@ impl ApplicationHandler for AppState {
             || self.dialog_manager.has_active_animations();
 
         if needs_frame {
-            // 主动交互（鼠标、键盘、resize）→ 60fps 保证流畅
-            // 仅动画空闲态（光标闪烁等）→ 降低到 ~15fps 大幅减少 CPU 开销
-            let frame_interval = if self.needs_redraw || self.force_redraw_frames > 0 {
-                std::time::Duration::from_secs_f32(1.0 / 60.0)
-            } else {
-                std::time::Duration::from_secs_f32(1.0 / 15.0)
-            };
+            // 全部 60fps：交互（needs_redraw/force）和动画（hover/press 动画）
+            // 都必须流畅播放。15fps 只会让 0.2s 的 hover 动画播成 3 帧，
+            // 肉眼可见的一顿一顿（"响应不够流畅"的根因）。
+            let frame_interval = std::time::Duration::from_secs_f32(1.0 / 60.0);
             let elapsed = self.last_frame_time.elapsed();
 
             if elapsed >= frame_interval {

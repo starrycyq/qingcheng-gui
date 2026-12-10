@@ -14,13 +14,14 @@ struct Ripple {
     radius: f32,
     max_radius: f32,
     opacity: f32,
+    initial_opacity: f32,
     animation: Animation,
 }
 
 impl Ripple {
     fn new(x: f32, y: f32, max_radius: f32) -> Self {
         let mut anim = Animation::new(0.0);
-        anim.duration = 0.6;
+        anim.duration = 0.35;
         anim.easing = Easing::EaseOutCubic;
         anim.set_target(1.0);
 
@@ -29,7 +30,8 @@ impl Ripple {
             y,
             radius: 0.0,
             max_radius,
-            opacity: 0.4,
+            opacity: 0.2,
+            initial_opacity: 0.2,
             animation: anim,
         }
     }
@@ -38,7 +40,7 @@ impl Ripple {
         self.animation.update(dt);
         let t = self.animation.value();
         self.radius = self.max_radius * t;
-        self.opacity = 0.4 * (1.0 - t);
+        self.opacity = self.initial_opacity * (1.0 - t);
     }
 
     fn is_done(&self) -> bool {
@@ -154,7 +156,7 @@ impl Button {
             return;
         }
         let rect = self.base.rect;
-        let max_radius = (rect.w.max(rect.h)) * 0.8;
+        let max_radius = (rect.w.max(rect.h)) * 0.4;
         self.ripples.push(Ripple::new(x, y, max_radius));
     }
 
