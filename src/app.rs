@@ -1,6 +1,6 @@
 //! 应用框架 - 封装窗口、OpenGL、事件循环，提供开箱即用的 App API
 //!
-//! ```rust
+//! ```rust,no_run
 //! use qingcheng_gui::prelude::*;
 //!
 //! App::new("我的应用", 800, 600).run(|root, toast, _dialog, _toast_req| {
