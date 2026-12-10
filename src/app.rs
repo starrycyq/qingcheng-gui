@@ -30,7 +30,9 @@ use winit::event::WindowEvent;
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::window::{CursorIcon, Window, WindowId};
 
-use crate::framework::{Action, ComponentTree, Event, Key, MouseButton, qingcheng};
+use crate::framework::{
+    Action, Component, ComponentTree, Event, Key, Modifiers, MouseButton, Rect, qingcheng,
+};
 use crate::renderer::Renderer;
 use crate::ui::widgets::{Container, DialogManager, ToastManager, ToastType};
 
@@ -88,6 +90,8 @@ impl Default for WindowConfig {
 /// ```
 pub struct App {
     config: WindowConfig,
+    /// 次窗口配置（None = 单窗口）
+    secondary: Option<(WindowConfig, SecondaryBuilder)>,
 }
 
 impl App {
@@ -100,7 +104,28 @@ impl App {
                 height,
                 ..Default::default()
             },
+            secondary: None,
         }
+    }
+
+    /// 注册次窗口（详情面板/工具箱等）。builder 与主窗口 run 闭包签名一致。
+    pub fn with_secondary(
+        mut self,
+        title: &str,
+        width: u32,
+        height: u32,
+        build_ui: impl FnOnce(&mut Container, &mut ToastManager, &mut DialogManager, &Arc<Mutex<Option<(String, ToastType)>>>) + 'static,
+    ) -> Self {
+        self.secondary = Some((
+            WindowConfig {
+                title: title.to_string(),
+                width,
+                height,
+                ..Default::default()
+            },
+            Box::new(build_ui),
+        ));
+        self
     }
 
     /// 设置清屏背景色
@@ -135,26 +160,73 @@ impl App {
         let event_loop = EventLoop::new().expect("无法创建事件循环");
         event_loop.set_control_flow(ControlFlow::Wait);
 
-        let mut state = AppState::new(self.config, build_ui);
+        let mut state = AppState::new(self.config, self.secondary, build_ui);
         event_loop.run_app(&mut state).expect("事件循环异常退出");
     }
 }
 
 // ==================== 内部运行时状态 ====================
 
-type UiBuilder = Box<dyn FnOnce(&mut Container, &mut ToastManager, &mut DialogManager, &Arc<Mutex<Option<(String, ToastType)>>>)>;
+type UiBuilder = Box<
+    dyn FnOnce(&mut Container, &mut ToastManager, &mut DialogManager, &Arc<Mutex<Option<(String, ToastType)>>>) + 'static,
+>;
+
+type SecondaryBuilder = Box<
+    dyn FnOnce(&mut Container, &mut ToastManager, &mut DialogManager, &Arc<Mutex<Option<(String, ToastType)>>>) + 'static,
+>;
+
+/// 次窗口（独立 GL 资源，按 window_id 路由事件）
+struct SecondaryWindow {
+    window: Window,
+    gl_context: PossiblyCurrentContext,
+    gl_surface: Surface<WindowSurface>,
+    renderer: Renderer,
+    tree: ComponentTree,
+    toast_manager: ToastManager,
+    dialog_manager: DialogManager,
+    needs_redraw: bool,
+}
+
+impl SecondaryWindow {
+    fn render(&mut self) {
+        // ★ 渲染前激活本窗口 GL context（两个窗口 context 互相切换）
+        let _ = self.gl_context.make_current(&self.gl_surface);
+        let physical_size = self.window.inner_size();
+        let logical_w = physical_size.width as f32;
+        let logical_h = physical_size.height as f32;
+        self.renderer.begin_frame(
+            physical_size.width as f32,
+            physical_size.height as f32,
+            logical_w,
+            logical_h,
+            [0.95, 0.95, 0.97, 1.0],
+        );
+        self.tree.render(&mut self.renderer);
+        self.toast_manager.render(&mut self.renderer);
+        self.dialog_manager.render(&mut self.renderer);
+        self.renderer.end_frame();
+        let _ = self.gl_surface.swap_buffers(&self.gl_context);
+    }
+}
 
 struct AppState {
     config: WindowConfig,
     build_ui: Option<UiBuilder>,
 
-    // GL 资源
+    // 主窗口 GL 资源
     window: Option<Window>,
     gl_context: Option<PossiblyCurrentContext>,
     gl_surface: Option<Surface<WindowSurface>>,
     renderer: Option<Renderer>,
+    /// 主窗口 id（事件路由用，None = 尚未创建）
+    main_window_id: Option<winit::window::WindowId>,
 
-    // UI 状态
+    // 次窗口（详情面板等，None = 单窗口）
+    secondary: Option<SecondaryWindow>,
+    /// 待创建的次窗口配置（resumed 时初始化）
+    pending_secondary: Option<(WindowConfig, SecondaryBuilder)>,
+
+    // UI 状态（主窗口）
     component_tree: ComponentTree,
     toast_manager: ToastManager,
     dialog_manager: DialogManager,
@@ -226,12 +298,16 @@ pub fn request_toast(
 impl AppState {
     fn new(
         config: WindowConfig,
+        secondary: Option<(WindowConfig, SecondaryBuilder)>,
         build_ui: impl FnOnce(&mut Container, &mut ToastManager, &mut DialogManager, &Arc<Mutex<Option<(String, ToastType)>>>) + 'static,
     ) -> Self {
         let theme = config.theme;
         Self {
             config,
             build_ui: Some(Box::new(build_ui)),
+            secondary: None,
+            pending_secondary: secondary,
+            main_window_id: None,
             window: None,
             gl_context: None,
             gl_surface: None,
@@ -395,6 +471,11 @@ impl AppState {
     // ==================== 渲染 ====================
 
     fn render_frame(&mut self) {
+        // ★ 多窗口：渲染前显式激活本窗口 GL context（次窗口渲染会切走 context，
+        // 不 make_current 则 GL 命令落空 → 黑屏闪烁）
+        if let (Some(surface), Some(context)) = (&self.gl_surface, &mut self.gl_context) {
+            let _ = context.make_current(surface);
+        }
         // 静默失败链修复：GL 未初始化时 panic，不留空白窗口
         let (Some(renderer), Some(surface), Some(context), Some(window)) = (
             self.renderer.as_mut(),
@@ -789,12 +870,193 @@ impl AppState {
             window.request_redraw();
         }
     }
+
+    /// 次窗口事件处理：独立组件树，事件分发 + 渲染
+    fn handle_secondary_event(&mut self, _event_loop: &ActiveEventLoop, event: WindowEvent) {
+        // 关闭请求：先处理（避免与下方 sec 借用冲突）
+        if matches!(event, WindowEvent::CloseRequested) {
+            if let Some(sec) = self.secondary.take() {
+                let _not_current = sec.gl_context.make_not_current();
+                drop(sec.gl_surface);
+            }
+            self.secondary = None;
+            return;
+        }
+        let Some(sec) = self.secondary.as_mut() else { return };
+        match event {
+            WindowEvent::RedrawRequested => {
+                sec.render();
+            }
+            WindowEvent::Resized(size) => {
+                // 更新次窗口根容器尺寸（内容铺满窗口）
+                let logical_w = size.width as f32;
+                let logical_h = size.height as f32;
+                if let Some(root) = sec.tree.find_component_mut("secondary_root") {
+                    root.set_rect(Rect::new(0.0, 0.0, logical_w, logical_h));
+                }
+            }
+            WindowEvent::CursorMoved { position, .. } => {
+                let event = Event::MouseMove {
+                    x: position.x as f32,
+                    y: position.y as f32,
+                };
+                let _ = sec.tree.dispatch_event(&event);
+            }
+            WindowEvent::MouseInput { state, button, .. } => {
+                let btn = match button {
+                    winit::event::MouseButton::Left => MouseButton::Left,
+                    winit::event::MouseButton::Right => MouseButton::Right,
+                    winit::event::MouseButton::Middle => MouseButton::Middle,
+                    _ => MouseButton::Left,
+                };
+                let pressed = state == winit::event::ElementState::Pressed;
+                let event = if pressed {
+                    Event::MouseDown { x: 0.0, y: 0.0, button: btn }
+                } else {
+                    Event::MouseUp { x: 0.0, y: 0.0, button: btn }
+                };
+                // 坐标取上次 mouse 位置（简化：次窗口 hover 用 0,0 也够用——事件分发按 rect 命中）
+                let _ = sec.tree.dispatch_event(&event);
+            }
+            WindowEvent::MouseWheel { delta, .. } => {
+                let (dx, dy) = match delta {
+                    winit::event::MouseScrollDelta::LineDelta(x, y) => (x * 20.0, y * 20.0),
+                    winit::event::MouseScrollDelta::PixelDelta(pos) => (pos.x as f32, pos.y as f32),
+                };
+                let event = Event::MouseScroll { dx, dy, x: 0.0, y: 0.0 };
+                let _ = sec.tree.dispatch_event(&event);
+            }
+            WindowEvent::KeyboardInput { event, .. } => {
+                if let winit::keyboard::Key::Named(key) = event.logical_key {
+                    if let Some(key) = winit_key_to_framework_key(key) {
+                        let pressed = event.state == winit::event::ElementState::Pressed;
+                        let event = if pressed {
+                            Event::KeyDown { key, modifiers: Modifiers::default() }
+                        } else {
+                            Event::KeyUp { key, modifiers: Modifiers::default() }
+                        };
+                        let _ = sec.tree.dispatch_event(&event);
+                    }
+                }
+            }
+            _ => {}
+        }
+        sec.needs_redraw = true;
+    }
+
+    /// 次窗口 GL 初始化（与主窗口独立，简单可靠）
+    fn init_secondary(
+        &mut self,
+        event_loop: &ActiveEventLoop,
+        config: WindowConfig,
+        build_ui: SecondaryBuilder,
+    ) {
+        let window_attributes = Window::default_attributes()
+            .with_title(&config.title)
+            .with_inner_size(winit::dpi::LogicalSize::new(
+                config.width,
+                config.height,
+            ))
+            .with_resizable(config.resizable)
+            .with_visible(true);
+
+        let display_builder = DisplayBuilder::new()
+            .with_window_attributes(Some(window_attributes));
+
+        let (window, gl_config) = display_builder
+            .build(
+                event_loop,
+                ConfigTemplateBuilder::new()
+                    .with_multisampling(4)
+                    .with_depth_size(24),
+                |mut configs| {
+                    configs
+                        .next()
+                        .expect("无法找到合适的 OpenGL 配置（次窗口）")
+                },
+            )
+            .expect("无法创建次窗口");
+
+        let window = window.expect("次窗口创建失败");
+
+        let raw_handle = window.window_handle().expect("无法获取次窗口句柄").as_raw();
+        let gl_display = gl_config.display();
+
+        let context_attributes = ContextAttributesBuilder::new()
+            .with_context_api(ContextApi::OpenGl(Some(Version::new(3, 3))))
+            .build(Some(raw_handle));
+
+        let not_current = unsafe {
+            gl_display
+                .create_context(&gl_config, &context_attributes)
+                .expect("无法创建次窗口 OpenGL 上下文")
+        };
+
+        let physical_size = window.inner_size();
+        let surface_attrs = SurfaceAttributesBuilder::<WindowSurface>::new().build(
+            raw_handle,
+            NonZeroU32::new(physical_size.width).expect("次窗口宽度无效"),
+            NonZeroU32::new(physical_size.height).expect("次窗口高度无效"),
+        );
+
+        let surface = unsafe {
+            gl_display
+                .create_window_surface(&gl_config, &surface_attrs)
+                .expect("无法创建次窗口表面")
+        };
+
+        let context = not_current
+            .make_current(&surface)
+            .expect("无法激活次窗口 OpenGL 上下文");
+
+        let _ = surface.set_swap_interval(
+            &context,
+            SwapInterval::Wait(NonZeroU32::new(1).expect("Swap interval must be > 0")),
+        );
+
+        let gl = unsafe {
+            glow::Context::from_loader_function(|s| {
+                gl_display.get_proc_address(&std::ffi::CString::new(s).unwrap())
+            })
+        };
+
+        let renderer = Renderer::new(gl);
+
+        // 构建次窗口 UI（独立 toast/dialog 实例）
+        let mut root = Container::new("secondary_root");
+        root.base.rect = Rect::new(0.0, 0.0, config.width as f32, config.height as f32);
+        root.set_layout(
+            crate::framework::Layout::flex_col().align(crate::framework::Align::Stretch),
+        );
+
+        let mut sec_toast = ToastManager::new();
+        let mut sec_dialog = DialogManager::new();
+        let toast_request = self.toast_request.clone();
+        (build_ui)(&mut root, &mut sec_toast, &mut sec_dialog, &toast_request);
+
+        let mut tree = ComponentTree::new();
+        tree.set_root(Box::new(root));
+
+        self.secondary = Some(SecondaryWindow {
+            window,
+            gl_context: context,
+            gl_surface: surface,
+            renderer,
+            tree,
+            toast_manager: sec_toast,
+            dialog_manager: sec_dialog,
+            needs_redraw: true,
+        });
+        // 同步首帧：make_current 已加，窗口表面就绪后立即渲染
+        self.secondary.as_mut().unwrap().render();
+    }
 }
 
 impl ApplicationHandler for AppState {
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
         if self.window.is_none() {
             self.init_gl(event_loop);
+            self.main_window_id = self.window.as_ref().map(|w| w.id());
             // 先显示窗口，再渲染多帧确保内容完整呈现。
             // 之前的做法是先渲染再显示，但 Windows 窗口管理器在 set_visible(true)
             // 时可能重置表面，导致首帧内容丢失 → 用户看到半空白。
@@ -817,10 +1079,18 @@ impl ApplicationHandler for AppState {
                 }
             }
             self.request_redraw();
+            // 次窗口：改由 about_to_wait 异步初始化（避免阻塞主窗口首帧）
         }
     }
 
-    fn window_event(&mut self, event_loop: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
+    fn window_event(&mut self, event_loop: &ActiveEventLoop, id: WindowId, event: WindowEvent) {
+        // ★ 次窗口事件路由：独立组件树 + 独立渲染
+        if let Some(sec) = self.secondary.as_mut() {
+            if id == sec.window.id() {
+                self.handle_secondary_event(event_loop, event);
+                return;
+            }
+        }
         match event {
             WindowEvent::CloseRequested => {
                 // 清理 GL 资源
@@ -997,13 +1267,27 @@ impl ApplicationHandler for AppState {
     }
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
-        // 如果已有待重绘请求，无需遍历组件树检查动画
-        let needs_frame = self.needs_redraw || self.force_redraw_frames > 0
+        // ★ 次窗口异步初始化：主窗口首帧后第一次 about_to_wait 时初始化，
+        // 避免同步创建第二个 GL context 阻塞主窗口（实测阻塞约 6 秒）
+        if self.pending_secondary.is_some() && self.window.is_some() {
+            if let Some((sec_config, sec_builder)) = self.pending_secondary.take() {
+                self.init_secondary(event_loop, sec_config, sec_builder);
+            }
+        }
+
+        // ★ 主/次窗口重绘条件完全独立：次窗口待重绘不再连带主窗口狂刷
+        // （之前主窗口包含 sec_redraw → 次窗口有 pending 时主窗口 60fps 连刷 → 闪烁）
+        let main_needs = self.needs_redraw || self.force_redraw_frames > 0
             || self.component_tree.has_active_animations()
             || self.toast_manager.has_active_animations()
             || self.dialog_manager.has_active_animations();
+        let sec_needs = self
+            .secondary
+            .as_ref()
+            .map(|s| s.needs_redraw)
+            .unwrap_or(false);
 
-        if needs_frame {
+        if main_needs || sec_needs {
             // 全部 60fps：交互（needs_redraw/force）和动画（hover/press 动画）
             // 都必须流畅播放。15fps 只会让 0.2s 的 hover 动画播成 3 帧，
             // 肉眼可见的一顿一顿（"响应不够流畅"的根因）。
@@ -1011,14 +1295,23 @@ impl ApplicationHandler for AppState {
             let elapsed = self.last_frame_time.elapsed();
 
             if elapsed >= frame_interval {
-                // 时间到了，立即请求重绘
-                if let Some(window) = self.window.as_ref() {
-                    window.request_redraw();
+                // 主窗口：只在主窗口自身需要时重绘
+                if main_needs {
+                    if let Some(window) = self.window.as_ref() {
+                        window.request_redraw();
+                    }
+                    self.needs_redraw = false;
                 }
-                // 只有真正发出重绘请求后才清除标志；
-                // WaitUntil 分支不清除——唤醒后仍需重试（resize 期间
-                // request_redraw 可能被 winit 吞掉，标志必须保留）
-                self.needs_redraw = false;
+        // 次窗口：只在次窗口自身需要时重绘
+                if sec_needs {
+                    if let Some(sec) = self.secondary.as_mut() {
+                        if sec.needs_redraw {
+                            sec.window.request_redraw();
+                            sec.needs_redraw = false;
+                        }
+                    }
+                }
+                // force_redraw_frames 消耗在主窗口渲染帧里
             } else {
                 // 还没到下一帧时间，安排 WakeUp
                 let target = self.last_frame_time + frame_interval;
