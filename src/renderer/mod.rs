@@ -69,6 +69,8 @@ struct TextCommand {
     x: f32,
     y: f32,
     style: TextStyle,
+    /// 创建时的裁剪区域（物理像素），None 表示无裁剪
+    clip: Option<(f32, f32, f32, f32)>,
 }
 
 const VERTEX_SHADER: &str = r#"
@@ -369,6 +371,14 @@ impl Renderer {
             self.gl.enable(BLEND);
             self.gl.blend_func(SRC_ALPHA, ONE_MINUS_SRC_ALPHA);
             for cmd in &self.text_commands {
+                // 应用文字创建时的裁剪区域（修复：延迟渲染的文字不受 push_clip 影响）
+                if let Some((cx, cy, cw, ch)) = cmd.clip {
+                    self.gl.enable(glow::SCISSOR_TEST);
+                    // clip_stack 存的是左上角原点坐标，OpenGL scissor 需翻转 Y
+                    let phys_h = (self.resolution.1 * self.scale_factor) as i32;
+                    let gl_y = phys_h - (cy as i32 + ch as i32);
+                    self.gl.scissor(cx as i32, gl_y, cw as i32, ch as i32);
+                }
                 self.text_renderer.render_text(
                     &cmd.text,
                     cmd.x,
@@ -910,6 +920,7 @@ impl Renderer {
             x,
             y,
             style: style.clone(),
+            clip: self.clip_stack.last().copied(),
         });
     }
 
@@ -929,6 +940,7 @@ impl Renderer {
                 x: current_x,
                 y,
                 style: span.style.clone(),
+                clip: self.clip_stack.last().copied(),
             });
             current_x += w;
         }

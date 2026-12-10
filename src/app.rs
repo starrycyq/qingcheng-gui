@@ -413,19 +413,19 @@ impl AppState {
                 self.config.background,
             );
 
-            // 正常渲染
-            self.component_tree.render(renderer);
-            self.toast_manager.render(renderer);
-            self.dialog_manager.render(renderer);
+        // 正常渲染
+        self.component_tree.render(renderer);
+        self.toast_manager.render(renderer);
+        self.dialog_manager.render(renderer);
 
-            // 调试渲染（如果开启）
-            if renderer.is_debug_mode() {
-                self.component_tree.debug_render(renderer, 0);
-                // 绘制网格（可选）
-                // renderer.draw_debug_grid(50.0);
-            }
+        // 调试渲染（如果开启）
+        if renderer.is_debug_mode() {
+            self.component_tree.debug_render(renderer, 0);
+            // 绘制网格（可选）
+            // renderer.draw_debug_grid(50.0);
+        }
 
-            renderer.end_frame();
+        renderer.end_frame();
 
             // 每 30 帧更新一次标题（避免频繁更新标题栏导致闪烁）
             self.frame_count += 1;

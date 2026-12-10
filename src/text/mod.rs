@@ -584,7 +584,7 @@ impl TextRenderer {
                     lines.push(std::mem::take(&mut current_line));
                     current_width = 0.0;
                 } else {
-                    let (char_metrics, _) = f.rasterize(ch, raster_size);
+                    let char_metrics = f.metrics(ch, raster_size);
                     let char_w = (char_metrics.advance_width + raster_spacing) / self.scale_factor;
                     if current_width + char_w > max_width && !current_line.is_empty() {
                         lines.push(std::mem::take(&mut current_line));
@@ -633,7 +633,7 @@ impl TextRenderer {
         let mut max_descent = 0.0f32;
         let char_count = text.chars().count();
         for ch in text.chars() {
-            let (metrics, _) = f.rasterize(ch, raster_size);
+            let metrics = f.metrics(ch, raster_size);
             width += metrics.advance_width + raster_spacing;
             let ascent = (metrics.ymin.abs() as f32).max(0.0);
             let descent = (metrics.height as f32 + metrics.ymin as f32).max(0.0);
