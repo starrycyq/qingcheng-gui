@@ -8,9 +8,9 @@ fn to_utf16(s: &str) -> Vec<u16> {
 
 /// UTF-16LE 字节 → String（去掉结尾 null）
 fn from_utf16(buf: &[u8]) -> String {
-    let u16s: Vec<u16> = buf
-        .chunks_exact(2)
-        .map(|c| u16::from_le_bytes([c[0], c[1]]))
+    let count = buf.len() / 2;
+    let u16s: Vec<u16> = (0..count)
+        .map(|i| u16::from_le_bytes([buf[2 * i], buf[2 * i + 1]]))
         .take_while(|&u| u != 0)
         .collect();
     String::from_utf16_lossy(&u16s)
