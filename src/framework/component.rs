@@ -26,6 +26,10 @@ pub trait Component {
     /// 动态改文本用：外部通过 find_component_mut(id) 拿到 dyn 引用后调用。
     fn set_text(&mut self, _text: &str) {}
 
+    /// 设置输入框值（仅 Input 覆盖；默认不做事）
+    /// 动态改输入值用（'static 回调清空输入框等场景）。
+    fn set_value(&mut self, _value: &str) {}
+
     /// 更新：动画 + 广播事件处理。默认 no-op——自定义组件按需覆盖。
     /// 需要接收键盘/IME 事件的组件必须覆盖并转发给子组件（见 dispatch 契约）。
     fn update(&mut self, _dt: f32, _events: &[Event]) -> Vec<Action> {
@@ -178,6 +182,11 @@ pub trait Component {
     fn remove_child(&mut self, _id: &str) -> Option<Box<dyn Component>> {
         None
     }
+
+    /// 子组件增删后调用（request_add_child/request_remove_child 处理后）。
+    /// 容器组件覆盖此方法重新应用布局——否则动态加的行 rect 恒 (0,0,0,0)
+    ///（不可见/不可点）。默认 no-op。
+    fn on_children_changed(&mut self) {}
 
     /// 滚动到指定子组件（仅滚动容器有效）
     fn scroll_to_child(&mut self, _child_id: &str) -> bool {

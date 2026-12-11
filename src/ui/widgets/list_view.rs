@@ -140,6 +140,12 @@ impl Component for ListView {
         Some(&mut self.children)
     }
 
+    /// 子组件增删后重新按行堆叠（child_ops 路径——request_add_child
+    /// 直接 push children，不走 add_row，必须在此重放布局）
+    fn on_children_changed(&mut self) {
+        self.apply_layout();
+    }
+
     /// 鼠标事件：按 y 定位行，冒泡转发
     fn handle_event(&mut self, event: &Event) -> crate::framework::EventResult {
         use crate::framework::EventResult;

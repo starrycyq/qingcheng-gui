@@ -74,6 +74,8 @@ pub(crate) fn process_child_requests(
                             children.push(child);
                             changed = true;
                         }
+                        // 通知容器重新布局（动态加的行否则 rect 恒 0）
+                        parent.on_children_changed();
                     }
                 }
                 ChildRequest::Remove { parent_id, child_id } => {
@@ -83,6 +85,7 @@ pub(crate) fn process_child_requests(
                         children.retain(|c| c.id() != child_id.as_str());
                         if children.len() != before {
                             changed = true;
+                            parent.on_children_changed();
                         }
                     }
                     }

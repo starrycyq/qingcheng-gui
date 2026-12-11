@@ -516,6 +516,13 @@ impl Component for ScrollContainer {
         actions
     }
 
+    /// 子组件增删后：重算内容尺寸（滚动范围）+ 重新定位子组件
+    ///（child_ops 路径绕过了 add_child/remove_child，必须在此刷新）
+    fn on_children_changed(&mut self) {
+        self.auto_content_size();
+        self.apply_layout();
+    }
+
     fn render(&self, renderer: &mut Renderer) {
         use crate::framework::qingcheng;
         if !self.base.visible {

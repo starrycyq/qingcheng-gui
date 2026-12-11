@@ -598,6 +598,13 @@ impl Component for Container {
         }
     }
 
+    /// 子组件增删后重新应用布局（child_ops 路径绕过了 add_child/remove_child）
+    fn on_children_changed(&mut self) {
+        if !matches!(self.base.layout, Layout::Absolute { .. }) {
+            self.apply_layout();
+        }
+    }
+
     fn set_viewport_height(&mut self, height: f32) {
         self.base.viewport_height = height;
         for child in self.children.iter_mut() {

@@ -156,6 +156,12 @@ impl_component_base!(Input {
         Size::new(200.0, 40.0)
     }
 
+    /// Component trait 钩子：动态改输入值（外部通过 find_component_mut(id) 调用）
+    fn set_value(&mut self, value: &str) {
+        self.value = value.to_string();
+        self.cursor_pos = value.chars().count();
+    }
+
     fn update(&mut self, dt: f32, events: &[Event]) -> Vec<crate::framework::Action> {
         let mut actions = Vec::new();
 

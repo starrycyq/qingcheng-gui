@@ -18,6 +18,11 @@
 //! - 只渲染/更新/分发事件给当前激活页（其余页不响应，节省开销）
 //! - set_rect 转发给激活页（页面 rect 由 NavigationView 管理）
 //! - 页面切换后激活页 rect 已初始化（set_rect 时即转发）
+//!
+//! ★ 注意：页面**不在 children 里**——`find_component` 进不了页面内部。
+//! 侧边栏切换用共享索引（`Arc<Mutex<usize>>`），每帧同步
+//! `nav.select_page(*index.lock().unwrap())`；页面内部控件的事件由
+//! NavigationView 的 handle_event/update 转发给激活页（已内置）。
 
 use crate::framework::{
     Action, Component, ComponentBase, Event, Layout, Rect, Size, Style,
