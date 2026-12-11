@@ -8,7 +8,7 @@
  *
  * 口号: 把创造力还给所有人
  */
-use super::{Easing, Rgba, Shadow};
+use super::{Border, Easing, Rgba, Shadow};
 
 /// 主题模式
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -20,10 +20,30 @@ pub enum Theme {
 impl Theme {
     /// 获取当前主题的角色化色板模块路径
     /// 返回 (背景主色, 卡片背景, 主文字, 次文字, 默认边框)
-    pub fn palette(self) -> (&'static str, &'static str, &'static str, &'static str, &'static str) {
+    pub fn palette(
+        self,
+    ) -> (
+        &'static str,
+        &'static str,
+        &'static str,
+        &'static str,
+        &'static str,
+    ) {
         match self {
-            Theme::Light => ("BG_PRIMARY", "BG_SECONDARY", "TEXT_PRIMARY", "TEXT_SECONDARY", "BORDER_DEFAULT"),
-            Theme::Dark => ("BG_PRIMARY", "BG_SECONDARY", "TEXT_PRIMARY", "TEXT_SECONDARY", "BORDER_DEFAULT"),
+            Theme::Light => (
+                "BG_PRIMARY",
+                "BG_SECONDARY",
+                "TEXT_PRIMARY",
+                "TEXT_SECONDARY",
+                "BORDER_DEFAULT",
+            ),
+            Theme::Dark => (
+                "BG_PRIMARY",
+                "BG_SECONDARY",
+                "TEXT_PRIMARY",
+                "TEXT_SECONDARY",
+                "BORDER_DEFAULT",
+            ),
         }
     }
 }
@@ -68,6 +88,31 @@ pub fn border_default(theme: Theme) -> Rgba {
     match theme {
         Theme::Light => light::BORDER_DEFAULT,
         Theme::Dark => dark::BORDER_DEFAULT,
+    }
+}
+
+/// 解析后的颜色（use_theme_colors=true 时用）
+pub struct ResolvedColors {
+    pub background: Rgba,
+    pub foreground: Rgba,
+    pub border: Border,
+}
+
+/// 如果 style.use_theme_colors 为 true，从主题解析颜色；否则原样返回。
+/// 组件 render 时调用：切换主题后无需逐个 update_style。
+pub fn resolve_colors(style: &crate::framework::Style, theme: Theme) -> ResolvedColors {
+    if style.use_theme_colors {
+        ResolvedColors {
+            background: bg_primary(theme),
+            foreground: text_primary(theme),
+            border: Border::new(1.0, border_default(theme)),
+        }
+    } else {
+        ResolvedColors {
+            background: style.background,
+            foreground: style.foreground,
+            border: style.border,
+        }
     }
 }
 
@@ -198,27 +243,27 @@ pub mod light {
     use super::Rgba;
 
     // 背景
-    pub const BG_PRIMARY: Rgba = Rgba::new(0.980, 0.976, 0.972, 1.0);     // #FAF9F8 暖白页面背景
-    pub const BG_SECONDARY: Rgba = Rgba::new(1.0, 1.0, 1.0, 1.0);         // #FFFFFF 卡片/面板背景
-    pub const BG_TERTIARY: Rgba = Rgba::new(0.953, 0.949, 0.945, 1.0);    // #F3F2F1 次级面板/悬停底
-    pub const BG_ELEVATED: Rgba = Rgba::new(1.0, 1.0, 1.0, 1.0);          // #FFFFFF 浮层（弹窗/下拉）
+    pub const BG_PRIMARY: Rgba = Rgba::new(0.980, 0.976, 0.972, 1.0); // #FAF9F8 暖白页面背景
+    pub const BG_SECONDARY: Rgba = Rgba::new(1.0, 1.0, 1.0, 1.0); // #FFFFFF 卡片/面板背景
+    pub const BG_TERTIARY: Rgba = Rgba::new(0.953, 0.949, 0.945, 1.0); // #F3F2F1 次级面板/悬停底
+    pub const BG_ELEVATED: Rgba = Rgba::new(1.0, 1.0, 1.0, 1.0); // #FFFFFF 浮层（弹窗/下拉）
 
     // 文字
-    pub const TEXT_PRIMARY: Rgba = Rgba::new(0.137, 0.137, 0.137, 1.0);   // #232323 主文字（深炭，非纯黑）
+    pub const TEXT_PRIMARY: Rgba = Rgba::new(0.137, 0.137, 0.137, 1.0); // #232323 主文字（深炭，非纯黑）
     pub const TEXT_SECONDARY: Rgba = Rgba::new(0.345, 0.345, 0.345, 1.0); // #585858 次要文字（副标题/描述）
-    pub const TEXT_TERTIARY: Rgba = Rgba::new(0.545, 0.545, 0.545, 1.0);  // #8B8B8B 辅助文字（时间戳/占位）
-    pub const TEXT_DISABLED: Rgba = Rgba::new(0.686, 0.686, 0.686, 1.0);  // #AFAFAF 禁用文字
-    pub const TEXT_INVERSE: Rgba = Rgba::new(1.0, 1.0, 1.0, 1.0);         // #FFFFFF 深色背景上的反白文字
+    pub const TEXT_TERTIARY: Rgba = Rgba::new(0.545, 0.545, 0.545, 1.0); // #8B8B8B 辅助文字（时间戳/占位）
+    pub const TEXT_DISABLED: Rgba = Rgba::new(0.686, 0.686, 0.686, 1.0); // #AFAFAF 禁用文字
+    pub const TEXT_INVERSE: Rgba = Rgba::new(1.0, 1.0, 1.0, 1.0); // #FFFFFF 深色背景上的反白文字
 
     // 边框
     pub const BORDER_DEFAULT: Rgba = Rgba::new(0.902, 0.898, 0.894, 1.0); // #E6E5E4 默认边框
-    pub const BORDER_HOVER: Rgba = Rgba::new(0.784, 0.780, 0.776, 1.0);   // #C8C7C6 悬停边框
-    pub const BORDER_FOCUS: Rgba = Rgba::new(0.941, 0.353, 0.157, 1.0);   // flame C500 聚焦边框
+    pub const BORDER_HOVER: Rgba = Rgba::new(0.784, 0.780, 0.776, 1.0); // #C8C7C6 悬停边框
+    pub const BORDER_FOCUS: Rgba = Rgba::new(0.941, 0.353, 0.157, 1.0); // flame C500 聚焦边框
 
     // 状态背景
-    pub const STATE_HOVER: Rgba = Rgba::new(0.953, 0.949, 0.945, 1.0);    // #F3F2F1
-    pub const STATE_PRESSED: Rgba = Rgba::new(0.902, 0.898, 0.894, 1.0);  // #E6E5E4
-    pub const STATE_SELECTED: Rgba = Rgba::new(1.0, 0.961, 0.949, 1.0);   // flame C50 选中态
+    pub const STATE_HOVER: Rgba = Rgba::new(0.953, 0.949, 0.945, 1.0); // #F3F2F1
+    pub const STATE_PRESSED: Rgba = Rgba::new(0.902, 0.898, 0.894, 1.0); // #E6E5E4
+    pub const STATE_SELECTED: Rgba = Rgba::new(1.0, 0.961, 0.949, 1.0); // flame C50 选中态
 }
 
 // ========== 暗色模式语义化颜色 ==========
@@ -227,26 +272,26 @@ pub mod dark {
     use super::Rgba;
 
     // 背景
-    pub const BG_PRIMARY: Rgba = Rgba::new(0.090, 0.090, 0.090, 1.0);     // #171717
-    pub const BG_SECONDARY: Rgba = Rgba::new(0.149, 0.149, 0.149, 1.0);   // #262626
-    pub const BG_TERTIARY: Rgba = Rgba::new(0.251, 0.251, 0.251, 1.0);    // #404040
-    pub const BG_ELEVATED: Rgba = Rgba::new(0.149, 0.149, 0.149, 1.0);    // elevated surface
+    pub const BG_PRIMARY: Rgba = Rgba::new(0.090, 0.090, 0.090, 1.0); // #171717
+    pub const BG_SECONDARY: Rgba = Rgba::new(0.149, 0.149, 0.149, 1.0); // #262626
+    pub const BG_TERTIARY: Rgba = Rgba::new(0.251, 0.251, 0.251, 1.0); // #404040
+    pub const BG_ELEVATED: Rgba = Rgba::new(0.149, 0.149, 0.149, 1.0); // elevated surface
 
     // 文字
-    pub const TEXT_PRIMARY: Rgba = Rgba::new(0.961, 0.961, 0.961, 1.0);   // #F5F5F5
+    pub const TEXT_PRIMARY: Rgba = Rgba::new(0.961, 0.961, 0.961, 1.0); // #F5F5F5
     pub const TEXT_SECONDARY: Rgba = Rgba::new(0.831, 0.831, 0.831, 1.0); // #D4D4D4
-    pub const TEXT_TERTIARY: Rgba = Rgba::new(0.639, 0.639, 0.639, 1.0);  // #A3A3A3
-    pub const TEXT_DISABLED: Rgba = Rgba::new(0.451, 0.451, 0.451, 1.0);  // #737373
-    pub const TEXT_INVERSE: Rgba = Rgba::new(0.090, 0.090, 0.090, 1.0);   // #171717
+    pub const TEXT_TERTIARY: Rgba = Rgba::new(0.639, 0.639, 0.639, 1.0); // #A3A3A3
+    pub const TEXT_DISABLED: Rgba = Rgba::new(0.451, 0.451, 0.451, 1.0); // #737373
+    pub const TEXT_INVERSE: Rgba = Rgba::new(0.090, 0.090, 0.090, 1.0); // #171717
 
     // 边框
     pub const BORDER_DEFAULT: Rgba = Rgba::new(0.322, 0.322, 0.322, 1.0); // #525252
-    pub const BORDER_HOVER: Rgba = Rgba::new(0.451, 0.451, 0.451, 1.0);   // #737373
-    pub const BORDER_FOCUS: Rgba = Rgba::new(1.0, 0.478, 0.345, 1.0);     // flame C400
+    pub const BORDER_HOVER: Rgba = Rgba::new(0.451, 0.451, 0.451, 1.0); // #737373
+    pub const BORDER_FOCUS: Rgba = Rgba::new(1.0, 0.478, 0.345, 1.0); // flame C400
 
     // 状态背景
-    pub const STATE_HOVER: Rgba = Rgba::new(0.251, 0.251, 0.251, 1.0);    // #404040
-    pub const STATE_PRESSED: Rgba = Rgba::new(0.322, 0.322, 0.322, 1.0);  // #525252
+    pub const STATE_HOVER: Rgba = Rgba::new(0.251, 0.251, 0.251, 1.0); // #404040
+    pub const STATE_PRESSED: Rgba = Rgba::new(0.322, 0.322, 0.322, 1.0); // #525252
     pub const STATE_SELECTED: Rgba = Rgba::new(0.353, 0.114, 0.039, 1.0); // flame C950
 }
 

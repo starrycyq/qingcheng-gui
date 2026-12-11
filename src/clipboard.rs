@@ -31,6 +31,8 @@ mod imp {
         fn GlobalAlloc(flags: u32, bytes: usize) -> HMem;
         fn GlobalLock(h: HMem) -> *mut std::ffi::c_void;
         fn GlobalUnlock(h: HMem) -> i32;
+        fn GlobalFree(h: HMem) -> HMem;
+        fn GlobalSize(h: HMem) -> usize;
     }
 
     const CF_UNICODETEXT: u32 = 13;
@@ -55,9 +57,19 @@ mod imp {
                 return false;
             }
             let ptr = GlobalLock(h) as *mut u16;
+            if ptr.is_null() {
+                GlobalFree(h);
+                CloseClipboard();
+                return false;
+            }
             std::ptr::copy_nonoverlapping(utf16.as_ptr(), ptr, utf16.len());
             GlobalUnlock(h);
-            let _ = SetClipboardData(CF_UNICODETEXT, h);
+            // SetClipboardData 成功后内存所有权转移给系统；失败时必须自己释放。
+            if SetClipboardData(CF_UNICODETEXT, h).is_null() {
+                GlobalFree(h);
+                CloseClipboard();
+                return false;
+            }
             CloseClipboard();
             true
         }
@@ -79,20 +91,23 @@ mod imp {
                 CloseClipboard();
                 return None;
             }
-            // 走到结尾 null
+            // 用 GlobalSize 定界，不能无上界地扫到 null（逻辑坏数据会越界读）
+            let byte_len = GlobalSize(h);
+            if byte_len < 2 {
+                GlobalUnlock(h);
+                CloseClipboard();
+                return None;
+            }
+            let max_units = byte_len / 2;
             let mut len = 0usize;
-            while *ptr.add(len) != 0 {
+            while len < max_units && *ptr.add(len) != 0 {
                 len += 1;
             }
-            let bytes = std::slice::from_raw_parts(ptr as *const u8, (len + 1) * 2);
+            let bytes = std::slice::from_raw_parts(ptr as *const u8, len * 2);
             let text = from_utf16(bytes);
             GlobalUnlock(h);
             CloseClipboard();
-            if text.is_empty() {
-                None
-            } else {
-                Some(text)
-            }
+            if text.is_empty() { None } else { Some(text) }
         }
     }
 }

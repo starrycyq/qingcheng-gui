@@ -113,7 +113,10 @@ impl Toast {
     }
 
     pub fn is_dismissed(&self) -> bool {
-        self.opacity_anim.current < 0.01
+        // 只有"目标就是 0（已调用 dismiss）且已经淡到 0"才算消失。
+        // 入场时 current 也是 0，若只看 current，任何 dt=0 的 update 都会把
+        // 刚弹出的 toast 立刻移除。
+        self.opacity_anim.to < 0.01 && self.opacity_anim.current < 0.01
     }
 
     pub fn has_active_animations(&self) -> bool {
@@ -300,9 +303,11 @@ impl ToastManager {
         let mut current_y = start_y;
 
         for toast in &mut self.toasts {
-            let rect = toast.rect();
-            toast.set_rect(Rect::new(start_x, current_y, rect.w, rect.h));
-            current_y += rect.h + gap;
+            // toast 不在组件树里，rect 可能为 0：用 size 兜底
+            let w = toast.base.rect.w.max(toast.base.size.width);
+            let h = toast.base.rect.h.max(toast.base.size.height);
+            toast.set_rect(Rect::new(start_x, current_y, w, h));
+            current_y += h + gap;
         }
     }
 

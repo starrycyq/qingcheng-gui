@@ -48,8 +48,12 @@ impl Slider {
     }
 
     pub fn range(mut self, min: f32, max: f32) -> Self {
-        self.min = min;
-        self.max = max;
+        // 容错：min > max 时交换，避免 value.clamp 直接 panic
+        let (lo, hi) = if min <= max { (min, max) } else { (max, min) };
+        self.min = lo;
+        self.max = hi;
+        self.value = self.value.clamp(lo, hi);
+        self.value_anim = Animation::new(self.value);
         self
     }
 
@@ -68,6 +72,15 @@ impl Slider {
     pub fn with_rect(mut self, x: f32, y: f32, w: f32, h: f32) -> Self {
         self.base.rect = Rect::new(x, y, w, h);
         self.base.relative_rect = Rect::new(x, y, w, h);
+        if w > 0.0 || h > 0.0 {
+            self.base.size = crate::framework::Size::new(w, h);
+        }
+        self
+    }
+
+    /// 链式设置尺寸（flex 下 0 表示 auto 拉伸）
+    pub fn with_size(mut self, w: f32, h: f32) -> Self {
+        self.base.size = crate::framework::Size::new(w, h);
         self
     }
 
@@ -90,19 +103,29 @@ impl Slider {
         }
     }
 
+    /// 轨道左右内缩（与绘制保持一致）
+    fn track_padding(&self) -> f32 {
+        let p = self.base.style.padding.left.max(0.0);
+        if p > 0.0 { p } else { 12.0 }
+    }
+
     fn value_from_pos(&self, x: f32) -> f32 {
         let rect = self.base.rect;
-        // 从 style.padding 读取轨道内边距，fallback 12.0
-        let track_padding = self.base.style.padding.left.max(0.0).clamp(0.0, rect.w * 0.5);
+        let track_padding = self.track_padding().clamp(0.0, rect.w * 0.5);
         let track_x = rect.x + track_padding;
         let track_w = (rect.w - track_padding * 2.0).max(1.0);
+        if (self.max - self.min).abs() < f32::EPSILON {
+            return self.min;
+        }
         let t = ((x - track_x) / track_w).clamp(0.0, 1.0);
         let raw = self.min + t * (self.max - self.min);
-        if self.step > 0.0 {
-            (raw / self.step).round() * self.step
+        // 步长以 min 为基准量化，再夹回区间（否则 max=1、step=0.3 会得到 1.2）
+        let quantized = if self.step > 0.0 {
+            self.min + ((raw - self.min) / self.step).round() * self.step
         } else {
             raw
-        }
+        };
+        quantized.clamp(self.min, self.max)
     }
 
     fn format_value(&self) -> String {
@@ -132,6 +155,18 @@ impl_component_base!(Slider {
             return Size::new(self.base.rect.w, self.base.rect.h);
         }
         Size::new(200.0, 32.0)
+    }
+
+    fn is_focusable(&self) -> bool {
+        true
+    }
+
+    fn set_focused(&mut self, focused: bool) {
+        self.focused = focused;
+        if !focused {
+            self.pressed = false;
+            self.dragging = false;
+        }
     }
 
     fn update(&mut self, dt: f32, events: &[Event]) -> Vec<crate::framework::Action> {
@@ -185,6 +220,12 @@ impl_component_base!(Slider {
                     self.pressed = false;
                     self.dragging = false;
                 }
+                Event::PointerRelease => {
+                    // 鼠标在控件外/窗口外松开时收不到 MouseUp，必须兜底停止拖拽，
+                    // 否则 dragging 永久为 true，之后鼠标移动会持续改值。
+                    self.pressed = false;
+                    self.dragging = false;
+                }
                 _ => {}
             }
         }
@@ -203,20 +244,25 @@ impl_component_base!(Slider {
         let hover_t = self.hover_anim.value();
         let anim_value = self.value_anim.value();
 
-        // 轨道参数
-        let track_padding = 12.0;
+        // 轨道参数（与取值映射共用同一个内缩值）
+        let track_padding = self.track_padding();
         let track_h = 6.0;
         let track_y = rect.y + (rect.h - track_h) / 2.0;
         let track_x = rect.x + track_padding;
-        let track_w = rect.w - track_padding * 2.0;
+        let track_w = (rect.w - track_padding * 2.0).max(0.0);
 
         // 轨道背景
         let track_bg = qingcheng::neutral::C200.with_alpha(alpha);
         renderer.draw_rounded_rect(track_x, track_y, track_w, track_h, track_h / 2.0, track_bg.to_array());
 
         // 已填充部分 - 火焰主题色
-        let t = (anim_value - self.min) / (self.max - self.min);
-        let fill_w = track_w * t;
+        let range = self.max - self.min;
+        let t = if range.abs() < f32::EPSILON {
+            0.0
+        } else {
+            ((anim_value - self.min) / range).clamp(0.0, 1.0)
+        };
+        let fill_w = (track_w * t).clamp(0.0, track_w);
         let fill_color = qingcheng::flame::C500.with_alpha(alpha);
         renderer.draw_rounded_rect(track_x, track_y, fill_w, track_h, track_h / 2.0, fill_color.to_array());
 
@@ -417,7 +463,11 @@ mod tests {
 
         assert!(v_start <= 1.0, "v_start={} should be <= 1.0", v_start);
         assert!(v_end >= 95.0, "v_end={} should be >= 95.0", v_end);
-        assert!(v_mid > 35.0 && v_mid < 65.0, "v_mid={} should be ~50", v_mid);
+        assert!(
+            v_mid > 35.0 && v_mid < 65.0,
+            "v_mid={} should be ~50",
+            v_mid
+        );
     }
 
     #[test]
@@ -426,23 +476,25 @@ mod tests {
         s.base.rect = Rect::new(0.0, 0.0, 300.0, 32.0);
 
         // Mouse down on track
-        let events = vec![
-            Event::MouseDown { x: 150.0, y: 16.0, button: MouseButton::Left },
-        ];
+        let events = vec![Event::MouseDown {
+            x: 150.0,
+            y: 16.0,
+            button: MouseButton::Left,
+        }];
         s.update(0.0, &events);
         assert!(s.dragging);
 
         // Mouse move while dragging
-        let events = vec![
-            Event::MouseMove { x: 200.0, y: 16.0 },
-        ];
+        let events = vec![Event::MouseMove { x: 200.0, y: 16.0 }];
         let actions = s.update(0.0, &events);
         assert!(actions.len() > 0); // Should fire ValueChanged
 
         // Mouse up
-        let events = vec![
-            Event::MouseUp { x: 200.0, y: 16.0, button: MouseButton::Left },
-        ];
+        let events = vec![Event::MouseUp {
+            x: 200.0,
+            y: 16.0,
+            button: MouseButton::Left,
+        }];
         s.update(0.0, &events);
         assert!(!s.dragging);
     }
@@ -454,11 +506,15 @@ mod tests {
 
         let last_val = Rc::new(Cell::new(0.0f32));
         let v = Rc::clone(&last_val);
-        s.on_change = Some(Box::new(move |val| { v.set(val); }));
+        s.on_change = Some(Box::new(move |val| {
+            v.set(val);
+        }));
 
-        let events = vec![
-            Event::MouseDown { x: 200.0, y: 16.0, button: MouseButton::Left },
-        ];
+        let events = vec![Event::MouseDown {
+            x: 200.0,
+            y: 16.0,
+            button: MouseButton::Left,
+        }];
         s.update(0.0, &events);
         assert!(last_val.get() > 0.0);
     }

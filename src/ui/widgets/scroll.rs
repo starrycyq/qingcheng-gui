@@ -88,6 +88,21 @@ impl ScrollContainer {
     pub fn with_rect(mut self, x: f32, y: f32, w: f32, h: f32) -> Self {
         self.base.rect = Rect::new(x, y, w, h);
         self.base.relative_rect = Rect::new(x, y, w, h);
+        if w > 0.0 || h > 0.0 {
+            self.base.size = Size::new(w, h);
+        }
+        self
+    }
+
+    /// 链式设置尺寸（flex 下 0 表示 auto 拉伸）
+    pub fn with_size(mut self, w: f32, h: f32) -> Self {
+        self.base.size = Size::new(w, h);
+        self
+    }
+
+    /// 链式设置布局（与 Container 一致）
+    pub fn with_layout(mut self, layout: Layout) -> Self {
+        self.base.layout = layout;
         self
     }
 
@@ -177,12 +192,18 @@ impl ScrollContainer {
             (rect.h - padding.top - padding.bottom).max(0.0),
         );
 
-        // 获取子组件尺寸
-        let sizes: Vec<(f32, f32)> = self
+        // 获取子组件尺寸（跳过不可见子组件）
+        let visible: Vec<usize> = self
             .children
             .iter()
-            .map(|c| {
-                let hint = c.size_hint();
+            .enumerate()
+            .filter(|(_, c)| c.is_visible())
+            .map(|(i, _)| i)
+            .collect();
+        let sizes: Vec<(f32, f32)> = visible
+            .iter()
+            .map(|&i| {
+                let hint = self.children[i].size_hint();
                 (hint.width.max(0.0), hint.height.max(0.0))
             })
             .collect();
@@ -207,8 +228,8 @@ impl ScrollContainer {
                     &sizes,
                 );
 
-                for (i, child) in self.children.iter_mut().enumerate() {
-                    if let Some(rel_pos) = positions.get(i) {
+                for (vi, &child_idx) in visible.iter().enumerate() {
+                    if let Some(rel_pos) = positions.get(vi) {
                         let mut final_rect = *rel_pos;
                         match (*direction, *align) {
                             (Direction::Horizontal, Align::Stretch) => {
@@ -225,8 +246,8 @@ impl ScrollContainer {
                             final_rect.w,
                             final_rect.h,
                         );
-                        child.set_rect(abs_rect);
-                        child.set_relative_rect(Rect::new(
+                        self.children[child_idx].set_rect(abs_rect);
+                        self.children[child_idx].set_relative_rect(Rect::new(
                             padding.left + final_rect.x,
                             padding.top + final_rect.y,
                             final_rect.w,
@@ -245,16 +266,16 @@ impl ScrollContainer {
             Layout::Stack { align } => {
                 let positions = LayoutEngine::compute_stack_layout(*align, content_rect, &sizes);
 
-                for (i, child) in self.children.iter_mut().enumerate() {
-                    if let Some(rel_pos) = positions.get(i) {
+                for (vi, &child_idx) in visible.iter().enumerate() {
+                    if let Some(rel_pos) = positions.get(vi) {
                         let abs_rect = Rect::new(
                             content_rect.x + rel_pos.x,
                             content_rect.y + rel_pos.y,
                             rel_pos.w,
                             rel_pos.h,
                         );
-                        child.set_rect(abs_rect);
-                        child.set_relative_rect(Rect::new(
+                        self.children[child_idx].set_rect(abs_rect);
+                        self.children[child_idx].set_relative_rect(Rect::new(
                             padding.left + rel_pos.x,
                             padding.top + rel_pos.y,
                             rel_pos.w,
@@ -278,16 +299,16 @@ impl ScrollContainer {
                     &sizes,
                 );
 
-                for (i, child) in self.children.iter_mut().enumerate() {
-                    if let Some(rel_pos) = positions.get(i) {
+                for (vi, &child_idx) in visible.iter().enumerate() {
+                    if let Some(rel_pos) = positions.get(vi) {
                         let abs_rect = Rect::new(
                             content_rect.x + rel_pos.x,
                             content_rect.y + rel_pos.y,
                             rel_pos.w,
                             rel_pos.h,
                         );
-                        child.set_rect(abs_rect);
-                        child.set_relative_rect(Rect::new(
+                        self.children[child_idx].set_rect(abs_rect);
+                        self.children[child_idx].set_relative_rect(Rect::new(
                             padding.left + rel_pos.x,
                             padding.top + rel_pos.y,
                             rel_pos.w,
@@ -298,16 +319,25 @@ impl ScrollContainer {
             }
         }
 
-        // 更新滚动范围
+        // 更新滚动范围 + 把当前滚动偏移应用到子组件绝对坐标
+        // （apply_layout 算的是未滚动坐标，不重新定位会让内容跳回顶部）
         self.auto_content_size();
+        let abs_x = self.base.rect.x - self.scroll_x;
+        let abs_y = self.base.rect.y - self.scroll_y;
+        for child in self.children.iter_mut() {
+            child.update_absolute_rect(abs_x, abs_y);
+        }
         self.layouting = false;
     }
 
     fn scrollbar_v_rect(&self) -> Rect {
-        let viewport_h = self.base.rect.h;
-        let bar_h = (viewport_h / self.content_height.max(1.0) * viewport_h).max(24.0);
-        let bar_y = if self.max_scroll_y > 0.0 {
-            (self.scroll_y / self.max_scroll_y) * (viewport_h - bar_h)
+        let viewport_h = self.base.rect.h.max(1.0);
+        // 比例条长，但不能长过视口（容器很矮时 24px 下限会超过视口）
+        let mut bar_h = (viewport_h / self.content_height.max(1.0) * viewport_h).max(24.0);
+        bar_h = bar_h.min(viewport_h);
+        let travel = (viewport_h - bar_h).max(0.0);
+        let bar_y = if self.max_scroll_y > 0.001 && travel > 0.0 {
+            (self.scroll_y / self.max_scroll_y) * travel
         } else {
             0.0
         };
@@ -320,10 +350,12 @@ impl ScrollContainer {
     }
 
     fn scrollbar_h_rect(&self) -> Rect {
-        let viewport_w = self.base.rect.w;
-        let bar_w = (viewport_w / self.content_width.max(1.0) * viewport_w).max(24.0);
-        let bar_x = if self.max_scroll_x > 0.0 {
-            (self.scroll_x / self.max_scroll_x) * (viewport_w - bar_w)
+        let viewport_w = self.base.rect.w.max(1.0);
+        let mut bar_w = (viewport_w / self.content_width.max(1.0) * viewport_w).max(24.0);
+        bar_w = bar_w.min(viewport_w);
+        let travel = (viewport_w - bar_w).max(0.0);
+        let bar_x = if self.max_scroll_x > 0.001 && travel > 0.0 {
+            (self.scroll_x / self.max_scroll_x) * travel
         } else {
             0.0
         };
@@ -447,29 +479,31 @@ impl Component for ScrollContainer {
                     if self.v_scrollbar_dragging {
                         let viewport_h = self.base.rect.h;
                         let bar_h = v_bar.h;
-                        let ratio = self.max_scroll_y / (viewport_h - bar_h);
+                        let denom = (viewport_h - bar_h).max(1.0);
+                        let ratio = self.max_scroll_y / denom;
                         self.scroll_y = self.drag_start_offset_y + (*y - self.drag_start_y) * ratio;
                         self.scroll_y = self.scroll_y.clamp(0.0, self.max_scroll_y);
                     }
                     if self.h_scrollbar_dragging {
                         let viewport_w = self.base.rect.w;
                         let bar_w = h_bar.w;
-                        let ratio = self.max_scroll_x / (viewport_w - bar_w);
+                        let denom = (viewport_w - bar_w).max(1.0);
+                        let ratio = self.max_scroll_x / denom;
                         self.scroll_x = self.drag_start_offset_x + (*x - self.drag_start_x) * ratio;
                         self.scroll_x = self.scroll_x.clamp(0.0, self.max_scroll_x);
                     }
                 }
                 Event::MouseScroll { dx, dy, x, y } => {
                     // 只在本组件区域内响应滚轮
-                    let hit = self.hit_test((*x, *y));
-                    if hit {
+                    if self.hit_test((*x, *y)) {
                         // winit: 滚轮向上 dy>0，应查看上方内容 → scroll_y 减小，故取反
-                        // 倍数 2.5 提高灵敏度，每次滚轮滚动更多内容
+                        // 系数 2.5：由 app 层把 line delta 乘 20 后再次放大，保持可感知速度
                         self.scroll_by(dx * 2.5, -dy * 2.5);
                     }
                 }
                 Event::MouseDown { x, y, .. } => {
-                    if self.v_scrollbar_hovered {
+                    // 只在滚动条可见且在条上时才进入拖拽
+                    if self.show_v_scrollbar && self.v_scrollbar_hovered {
                         self.v_scrollbar_dragging = true;
                         self.drag_start_y = *y;
                         self.drag_start_offset_y = self.scroll_y;
@@ -478,13 +512,18 @@ impl Component for ScrollContainer {
                             data: vec![],
                         });
                     }
-                    if self.h_scrollbar_hovered {
+                    if self.show_h_scrollbar && self.h_scrollbar_hovered {
                         self.h_scrollbar_dragging = true;
                         self.drag_start_x = *x;
                         self.drag_start_offset_x = self.scroll_x;
                     }
                 }
                 Event::MouseUp { .. } => {
+                    self.v_scrollbar_dragging = false;
+                    self.h_scrollbar_dragging = false;
+                }
+                Event::PointerRelease => {
+                    // 拖拽到容器外松手时 MouseUp 不会送达，需兜底停止拖拽
                     self.v_scrollbar_dragging = false;
                     self.h_scrollbar_dragging = false;
                 }
@@ -533,12 +572,8 @@ impl Component for ScrollContainer {
         let style = &self.base.style;
         let alpha = self.base.effective_opacity();
 
-        // 背景（主题感知：透明背景用页面背景色）
-        let bg = if style.background.a < 0.01 {
-            crate::framework::qingcheng::bg_primary(self.base.theme)
-        } else {
-            style.background
-        };
+        // 背景：透明就不画（不能拿页面底色填满，否则会盖住父卡片）
+        let bg = style.background;
         if bg.a > 0.0 {
             renderer.draw_rounded_rect(
                 rect.x,
@@ -546,12 +581,7 @@ impl Component for ScrollContainer {
                 rect.w,
                 rect.h,
                 style.corner_radius,
-                [
-                    bg.r,
-                    bg.g,
-                    bg.b,
-                    bg.a * alpha,
-                ],
+                [bg.r, bg.g, bg.b, bg.a * alpha],
             );
         }
 
@@ -608,7 +638,9 @@ impl Component for ScrollContainer {
             } else {
                 0.25
             };
-            let bar_color = qingcheng::neutral::C500.with_alpha(bar_alpha * alpha).to_array();
+            let bar_color = qingcheng::neutral::C500
+                .with_alpha(bar_alpha * alpha)
+                .to_array();
             renderer.draw_rounded_rect(
                 v_bar.x + 1.0,
                 v_bar.y,
@@ -641,7 +673,9 @@ impl Component for ScrollContainer {
             } else {
                 0.25
             };
-            let bar_color = qingcheng::neutral::C500.with_alpha(bar_alpha * alpha).to_array();
+            let bar_color = qingcheng::neutral::C500
+                .with_alpha(bar_alpha * alpha)
+                .to_array();
             renderer.draw_rounded_rect(
                 h_bar.x,
                 h_bar.y + 1.0,
@@ -690,6 +724,10 @@ impl Component for ScrollContainer {
         &mut self.base
     }
 
+    fn scroll_offset(&self) -> (f32, f32) {
+        (self.scroll_x, self.scroll_y)
+    }
+
     fn scroll_to_child(&mut self, child_id: &str) -> bool {
         let base_y = self.base.rect.y;
         let pad_top = self.base.style.padding.top;
@@ -724,5 +762,144 @@ impl Component for ScrollContainer {
         } else {
             false
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::framework::{Component, MouseButton};
+
+    fn make_scrollable() -> ScrollContainer {
+        let mut s = ScrollContainer::new("sc").with_rect(0.0, 0.0, 200.0, 100.0);
+        s.set_content_size(200.0, 600.0);
+        // 加一个子组件：auto_content_size 不会把它清零
+        s.add_child(Box::new(
+            crate::ui::widgets::Container::new("inner").with_rect(0.0, 0.0, 200.0, 600.0),
+        ));
+        s
+    }
+
+    #[test]
+    fn test_scroll_drag_v_scrollbar() {
+        let mut s = make_scrollable();
+        // 垂直滚动条在右侧：x = 200 - 8 - 4 = 188, w=8
+        let bar_x = 188.0;
+
+        // 先 MouseMove 让 hover 状态正确
+        s.update(
+            0.0,
+            &[Event::MouseMove {
+                x: bar_x + 4.0,
+                y: 10.0,
+            }],
+        );
+        // MouseDown 在滚动条上 → 开始拖拽
+        s.update(
+            0.0,
+            &[Event::MouseDown {
+                x: bar_x + 4.0,
+                y: 10.0,
+                button: MouseButton::Left,
+            }],
+        );
+        // 拖到下方 → scroll_y 增大
+        s.update(
+            0.0,
+            &[Event::MouseMove {
+                x: bar_x + 4.0,
+                y: 50.0,
+            }],
+        );
+        assert!(
+            s.scroll_y > 0.0,
+            "拖拽滚动条应产生滚动偏移，实际 {}",
+            s.scroll_y
+        );
+
+        // MouseUp 停止拖拽
+        s.update(
+            0.0,
+            &[Event::MouseUp {
+                x: bar_x + 4.0,
+                y: 50.0,
+                button: MouseButton::Left,
+            }],
+        );
+        // PointerRelease 兜底（拖到容器外松手）
+        s.update(0.0, &[Event::PointerRelease]);
+    }
+
+    #[test]
+    fn test_scroll_pointer_release_stops_drag() {
+        let mut s = make_scrollable();
+        // 模拟拖拽中：MouseDown 在滚动条上
+        s.update(0.0, &[Event::MouseMove { x: 192.0, y: 10.0 }]);
+        s.update(
+            0.0,
+            &[Event::MouseDown {
+                x: 192.0,
+                y: 10.0,
+                button: MouseButton::Left,
+            }],
+        );
+        // 拖拽中
+        s.update(0.0, &[Event::MouseMove { x: 192.0, y: 30.0 }]);
+        let y_before = s.scroll_y;
+        assert!(y_before > 0.0);
+
+        // PointerRelease 兜底：拖到容器外松手，MouseUp 不送达
+        s.update(0.0, &[Event::PointerRelease]);
+        // 再 MouseMove 不应继续改变 scroll_y（dragging 已停）
+        let y_after = s.scroll_y;
+        s.update(0.0, &[Event::MouseMove { x: 192.0, y: 80.0 }]);
+        assert_eq!(s.scroll_y, y_after, "PointerRelease 后不应继续拖拽");
+    }
+
+    #[test]
+    fn test_scroll_wheel_updates_offset() {
+        let mut s = make_scrollable();
+        assert_eq!(s.scroll_y, 0.0);
+        // 滚轮向下（dy<0）→ scroll_y 增大
+        s.update(
+            0.0,
+            &[Event::MouseScroll {
+                dx: 0.0,
+                dy: -3.0,
+                x: 50.0,
+                y: 50.0,
+            }],
+        );
+        assert!(s.scroll_y > 0.0, "滚轮向下应产生滚动偏移");
+        // 滚轮向上（dy>0）→ scroll_y 减小
+        let y_down = s.scroll_y;
+        s.update(
+            0.0,
+            &[Event::MouseScroll {
+                dx: 0.0,
+                dy: 3.0,
+                x: 50.0,
+                y: 50.0,
+            }],
+        );
+        assert!(s.scroll_y < y_down, "滚轮向上应减小偏移");
+    }
+
+    #[test]
+    fn test_scroll_clamp_to_max() {
+        let mut s = make_scrollable();
+        // 滚很多次 → 不超过 max_scroll_y
+        for _ in 0..100 {
+            s.update(
+                0.0,
+                &[Event::MouseScroll {
+                    dx: 0.0,
+                    dy: -100.0,
+                    x: 50.0,
+                    y: 50.0,
+                }],
+            );
+        }
+        assert!(s.scroll_y <= s.max_scroll_y + 0.01, "scroll_y 不应超过 max");
     }
 }

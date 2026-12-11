@@ -1,5 +1,5 @@
 use crate::framework::{
-    Animation, ComponentBase, Easing, Event, Interactive, MouseButton, Rect, Rgba, Size,
+    Action, Animation, ComponentBase, Easing, Event, Interactive, MouseButton, Rect, Rgba, Size,
 };
 use crate::impl_component_base;
 use crate::renderer::Renderer;
@@ -78,6 +78,9 @@ impl Select {
     pub fn with_rect(mut self, x: f32, y: f32, w: f32, h: f32) -> Self {
         self.base.rect = crate::framework::Rect::new(x, y, w, h);
         self.base.relative_rect = crate::framework::Rect::new(x, y, w, h);
+        if w > 0.0 || h > 0.0 {
+            self.base.size = crate::framework::Size::new(w, h);
+        }
         self
     }
 
@@ -120,9 +123,23 @@ impl Select {
         self.expanded = !self.expanded;
         self.expand_anim
             .set_target(if self.expanded { 1.0 } else { 0.0 });
+        if self.expanded {
+            // 打开时把当前选中项滚进可见区域
+            let idx = self.selected_index.unwrap_or(0);
+            self.scroll_offset = (idx as f32 * self.item_height).clamp(0.0, self.max_scroll());
+        }
     }
 
-    fn select_option(&mut self, index: usize) {
+    fn content_height(&self) -> f32 {
+        self.options.len() as f32 * self.item_height
+    }
+
+    fn max_scroll(&self) -> f32 {
+        (self.content_height() - self.max_dropdown_height).max(0.0)
+    }
+
+    /// 选中并（可选）收起。键盘上下移动时不能收起，否则一按就关闭。
+    fn select_option(&mut self, index: usize, close: bool) {
         if index < self.options.len() && !self.options[index].disabled {
             let old_index = self.selected_index;
             self.selected_index = Some(index);
@@ -133,9 +150,23 @@ impl Select {
                 }
             }
 
-            self.expanded = false;
-            self.expand_anim.set_target(0.0);
+            self.scroll_to_index(index);
+            if close {
+                self.expanded = false;
+                self.expand_anim.set_target(0.0);
+            }
         }
+    }
+
+    fn scroll_to_index(&mut self, index: usize) {
+        let top = index as f32 * self.item_height;
+        let bottom = top + self.item_height;
+        if top < self.scroll_offset {
+            self.scroll_offset = top;
+        } else if bottom > self.scroll_offset + self.max_dropdown_height {
+            self.scroll_offset = bottom - self.max_dropdown_height;
+        }
+        self.scroll_offset = self.scroll_offset.clamp(0.0, self.max_scroll());
     }
 
     fn dropdown_rect(&self) -> Rect {
@@ -169,8 +200,34 @@ impl Select {
         }
     }
 
+    /// 命中检测用：完整高度（不等动画完成），保证选项始终可点
+    fn dropdown_full_rect(&self) -> Rect {
+        let base_rect = self.base.rect;
+        let content_height =
+            (self.options.len() as f32 * self.item_height).min(self.max_dropdown_height);
+        let viewport_h = self.base.viewport_height;
+        let space_below = viewport_h - (base_rect.y + base_rect.h + 4.0);
+        let open_upward =
+            viewport_h > 0.0 && space_below < content_height && base_rect.y > content_height + 4.0;
+        if open_upward {
+            Rect::new(
+                base_rect.x,
+                base_rect.y - content_height - 4.0,
+                base_rect.w,
+                content_height,
+            )
+        } else {
+            Rect::new(
+                base_rect.x,
+                base_rect.y + base_rect.h + 4.0,
+                base_rect.w,
+                content_height,
+            )
+        }
+    }
+
     fn option_at_pos(&self, pos: (f32, f32)) -> Option<usize> {
-        let dropdown = self.dropdown_rect();
+        let dropdown = self.dropdown_full_rect();
 
         if !dropdown.contains(pos.0, pos.1) {
             return None;
@@ -213,13 +270,26 @@ impl_component_base!(Select {
         Size::new(200.0, 36.0)
     }
 
+    fn is_focusable(&self) -> bool {
+        true
+    }
+
+    fn set_focused(&mut self, focused: bool) {
+        self.focused = focused;
+        self.focus_anim.set_target(if focused { 1.0 } else { 0.0 });
+        if !focused {
+            self.expanded = false;
+            self.expand_anim.set_target(0.0);
+        }
+    }
+
     fn update(&mut self, dt: f32, events: &[Event]) -> Vec<crate::framework::Action> {
         self.base.update_animations(dt);
         self.hover_anim.update(dt);
         self.focus_anim.update(dt);
         self.expand_anim.update(dt);
 
-        let actions = Vec::new();
+        let mut actions = Vec::new();
 
         for event in events {
             match event {
@@ -248,11 +318,16 @@ impl_component_base!(Select {
                         self.focused = true;
                         self.focus_anim.set_target(1.0);
                         self.toggle_expand();
+                        // 产出 RequestFocus：阻止 handle_mouse_click 调 clear_focus
+                        // 否则 clear_focus → set_focused(false) → expanded=false，下拉框立刻收起
+                        actions.push(Action::RequestFocus {
+                            component_id: self.id().to_string(),
+                        });
                     } else if self.expanded {
-                        let dropdown = self.dropdown_rect();
+                        let dropdown = self.dropdown_full_rect();
                         if dropdown.contains(pos.0, pos.1) {
                             if let Some(index) = self.option_at_pos(pos) {
-                                self.select_option(index);
+                                self.select_option(index, true);
                             }
                         } else {
                             self.expanded = false;
@@ -279,23 +354,25 @@ impl_component_base!(Select {
                             }
                             crate::framework::Key::Up => {
                                 if self.expanded {
-                                    if let Some(current) = self.selected_index {
-                                        if current > 0 {
-                                            self.select_option(current - 1);
-                                        }
-                                    } else if !self.options.is_empty() {
-                                        self.select_option(self.options.len() - 1);
+                                    let current = self.selected_index.unwrap_or(0);
+                                    if current > 0 {
+                                        self.select_option(current - 1, false);
                                     }
+                                } else {
+                                    self.toggle_expand();
                                 }
                             }
                             crate::framework::Key::Down => {
                                 if self.expanded {
-                                    if let Some(current) = self.selected_index {
-                                        if current < self.options.len() - 1 {
-                                            self.select_option(current + 1);
+                                    let current = self.selected_index;
+                                    match current {
+                                        Some(c) if c + 1 < self.options.len() => {
+                                            self.select_option(c + 1, false);
                                         }
-                                    } else if !self.options.is_empty() {
-                                        self.select_option(0);
+                                        None if !self.options.is_empty() => {
+                                            self.select_option(0, false);
+                                        }
+                                        _ => {}
                                     }
                                 } else {
                                     self.toggle_expand();
@@ -305,6 +382,14 @@ impl_component_base!(Select {
                         }
                     }
                 }
+                Event::MouseScroll { dy, .. } => {
+                    if self.expanded {
+                        // 下拉列表内部滚动（超过 max_dropdown_height 时）
+                        self.scroll_offset = (self.scroll_offset - dy * self.item_height)
+                            .clamp(0.0, self.max_scroll());
+                    }
+                }
+                Event::PointerRelease => {}
                 _ => {}
             }
         }
@@ -313,6 +398,9 @@ impl_component_base!(Select {
     }
 
     fn render(&self, renderer: &mut Renderer) {
+        if !self.base.visible {
+            return;
+        }
         let rect = self.base.effective_rect();
         let style = &self.base.style;
         let opacity = self.base.effective_opacity();
@@ -478,16 +566,8 @@ impl_component_base!(Select {
             if expand_progress > 0.01 {
                 let dropdown = self.dropdown_rect();
 
-                // 裁剪下拉列表到窗口边界，防止选项画到窗口外
-                renderer.push_clip(
-                    dropdown.x,
-                    dropdown.y,
-                    dropdown.w,
-                    dropdown.h,
-                );
-
-                // 阴影 - 必须在白色背景之前绘制，否则橙色阴影矩形会覆盖在白色之上，
-                // 在下拉框中间形成一块黄色/橙色色块
+                // 阴影 - 必须在 push_clip 之前画：阴影光晕在外侧，
+                // 先裁剪会把光晕裁掉，只剩框内不可见。
                 let shadow = crate::framework::qingcheng::shadow_float();
                 let shadow_color = shadow
                     .color
@@ -504,14 +584,27 @@ impl_component_base!(Select {
                     shadow.offset_y,
                 );
 
-                // 下拉背景（白色，盖住阴影中心，只留边缘晕染）
+                // 裁剪下拉列表到窗口边界，防止选项画到窗口外
+                renderer.push_clip(
+                    dropdown.x,
+                    dropdown.y,
+                    dropdown.w,
+                    dropdown.h,
+                );
+
+                // 下拉背景：跟随主题，不能写死白色（暗色主题下会是刺眼白块）
+                let dropdown_bg = if style.background.a > 0.01 {
+                    style.background
+                } else {
+                    crate::framework::qingcheng::bg_secondary(self.base.theme)
+                };
                 renderer.draw_rounded_rect(
                     dropdown.x,
                     dropdown.y,
                     dropdown.w,
                     dropdown.h,
                     style.corner_radius,
-                    Rgba::WHITE.with_alpha(opacity * expand_progress).to_array(),
+                    dropdown_bg.with_alpha(opacity * expand_progress).to_array(),
                 );
 
                 // 下拉边框
@@ -614,7 +707,7 @@ impl_component_base!(Select {
     }
 
     fn hit_test(&self, pos: (f32, f32)) -> bool {
-        self.base.hit_test(pos) || (self.expanded && self.dropdown_rect().contains(pos.0, pos.1))
+        self.base.hit_test(pos) || (self.expanded && self.dropdown_full_rect().contains(pos.0, pos.1))
     }
 });
 
@@ -643,5 +736,99 @@ impl Interactive for Select {
             self.expanded = false;
             self.expand_anim.set_target(0.0);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::framework::{Component, Key, Modifiers};
+
+    fn focused_select() -> Select {
+        let mut s = Select::new("sel", "请选择")
+            .with_options(vec![
+                SelectOption::new("a", "甲"),
+                SelectOption::new("b", "乙"),
+                SelectOption::new("c", "丙"),
+            ])
+            .with_selected(0);
+        s.set_focused(true);
+        s
+    }
+
+    fn key(key: Key) -> Event {
+        Event::KeyDown {
+            key,
+            modifiers: Modifiers::default(),
+        }
+    }
+
+    #[test]
+    fn test_select_keyboard_nav() {
+        let mut s = focused_select();
+        assert_eq!(s.selected_index, Some(0));
+
+        // 先展开（Down 在未展开时只展开不导航）
+        s.update(0.0, &[key(Key::Down)]);
+        assert!(s.expanded, "未展开时 Down 应先展开");
+
+        // Down → 选中下一项
+        s.update(0.0, &[key(Key::Down)]);
+        assert_eq!(s.selected_index, Some(1), "Down 应移到下一项");
+
+        // Down 再 → 第三项
+        s.update(0.0, &[key(Key::Down)]);
+        assert_eq!(s.selected_index, Some(2), "Down 应移到第三项");
+
+        // Down 越界 → 停在最后一项
+        s.update(0.0, &[key(Key::Down)]);
+        assert_eq!(s.selected_index, Some(2), "Down 越界应停在最后一项");
+
+        // Up → 回到上一项
+        s.update(0.0, &[key(Key::Up)]);
+        assert_eq!(s.selected_index, Some(1), "Up 应移到上一项");
+
+        // Up 越界 → 停在第一项
+        s.update(0.0, &[key(Key::Up)]);
+        s.update(0.0, &[key(Key::Up)]);
+        assert_eq!(s.selected_index, Some(0), "Up 越界应停在第一项");
+    }
+
+    #[test]
+    fn test_select_space_toggles_expand() {
+        let mut s = focused_select();
+        assert!(!s.expanded);
+        s.update(0.0, &[key(Key::Space)]);
+        assert!(s.expanded, "Space 应展开下拉");
+        s.update(0.0, &[key(Key::Space)]);
+        assert!(!s.expanded, "Space 再按应收起");
+    }
+
+    #[test]
+    fn test_select_escape_collapses() {
+        let mut s = focused_select();
+        s.update(0.0, &[key(Key::Space)]);
+        assert!(s.expanded);
+        s.update(0.0, &[key(Key::Escape)]);
+        assert!(!s.expanded, "Esc 应收起下拉");
+    }
+
+    #[test]
+    fn test_select_up_when_collapsed_expands() {
+        // 未展开时 Up/Down 应先展开
+        let mut s = focused_select();
+        assert!(!s.expanded);
+        s.update(0.0, &[key(Key::Up)]);
+        assert!(s.expanded, "未展开时 Up 应先展开");
+        assert_eq!(s.selected_index, Some(0), "展开后选中第一项");
+    }
+
+    #[test]
+    fn test_select_blur_clears_expand() {
+        let mut s = focused_select();
+        s.update(0.0, &[key(Key::Space)]);
+        assert!(s.expanded);
+        s.set_focused(false);
+        assert!(!s.expanded, "失焦应自动收起");
     }
 }

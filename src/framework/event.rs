@@ -151,24 +151,61 @@ pub enum Key {
 #[derive(Debug, Clone)]
 #[allow(dead_code)]
 pub enum Event {
-    MouseMove { x: f32, y: f32 },
-    MouseDown { x: f32, y: f32, button: MouseButton },
-    MouseUp { x: f32, y: f32, button: MouseButton },
-    MouseScroll { dx: f32, dy: f32, x: f32, y: f32 },
-    KeyDown { key: Key, modifiers: Modifiers },
-    KeyUp { key: Key, modifiers: Modifiers },
-    CharInput { ch: char },
+    MouseMove {
+        x: f32,
+        y: f32,
+    },
+    MouseDown {
+        x: f32,
+        y: f32,
+        button: MouseButton,
+    },
+    MouseUp {
+        x: f32,
+        y: f32,
+        button: MouseButton,
+    },
+    /// 指针释放兜底：MouseUp 可能落在组件外/窗口外而丢失。
+    /// 框架在每次 MouseUp 后与窗口失焦时广播一次，组件收到后必须幂等清空
+    /// pressed / dragging / selecting 等按下态。
+    PointerRelease,
+    MouseScroll {
+        dx: f32,
+        dy: f32,
+        x: f32,
+        y: f32,
+    },
+    KeyDown {
+        key: Key,
+        modifiers: Modifiers,
+    },
+    KeyUp {
+        key: Key,
+        modifiers: Modifiers,
+    },
+    CharInput {
+        ch: char,
+    },
     /// IME 预编辑（输入法候选状态）
-    ImePreedit { text: String },
+    ImePreedit {
+        text: String,
+    },
     /// IME 提交（输入法确认输入）
-    ImeCommit { text: String },
+    ImeCommit {
+        text: String,
+    },
     /// IME 禁用
     ImeDisabled,
     FocusIn,
     FocusOut,
     /// 文件拖入（Windows 拖放）
-    FileDrop { path: String },
-    WindowResize { width: f32, height: f32 },
+    FileDrop {
+        path: String,
+    },
+    WindowResize {
+        width: f32,
+        height: f32,
+    },
 }
 
 #[derive(Debug, Clone, Copy, Default)]
@@ -227,10 +264,9 @@ impl Event {
     }
 
     pub fn is_broadcast(&self) -> bool {
-        self.is_move_event()
-            || self.is_release_event()
-            || self.is_press_event()
-            || matches!(self, Event::MouseScroll { .. })
+        // 与 ComponentTree::dispatch_event_static 的实际行为保持一致：
+        // 只有 MouseDown/MouseUp 走 hit-test 冒泡，其余都是整树广播。
+        !matches!(self, Event::MouseDown { .. } | Event::MouseUp { .. })
     }
 }
 
@@ -395,46 +431,58 @@ mod tests {
     #[test]
     fn test_is_mouse_event() {
         assert!(Event::MouseMove { x: 0.0, y: 0.0 }.is_mouse_event());
-        assert!(Event::MouseDown {
-            x: 0.0,
-            y: 0.0,
-            button: MouseButton::Left
-        }
-        .is_mouse_event());
-        assert!(Event::MouseUp {
-            x: 0.0,
-            y: 0.0,
-            button: MouseButton::Left
-        }
-        .is_mouse_event());
-        assert!(Event::MouseScroll {
-            dx: 0.0,
-            dy: 0.0,
-            x: 0.0,
-            y: 0.0
-        }
-        .is_mouse_event());
+        assert!(
+            Event::MouseDown {
+                x: 0.0,
+                y: 0.0,
+                button: MouseButton::Left
+            }
+            .is_mouse_event()
+        );
+        assert!(
+            Event::MouseUp {
+                x: 0.0,
+                y: 0.0,
+                button: MouseButton::Left
+            }
+            .is_mouse_event()
+        );
+        assert!(
+            Event::MouseScroll {
+                dx: 0.0,
+                dy: 0.0,
+                x: 0.0,
+                y: 0.0
+            }
+            .is_mouse_event()
+        );
 
-        assert!(!Event::KeyDown {
-            key: Key::A,
-            modifiers: Modifiers::default()
-        }
-        .is_mouse_event());
+        assert!(
+            !Event::KeyDown {
+                key: Key::A,
+                modifiers: Modifiers::default()
+            }
+            .is_mouse_event()
+        );
         assert!(!Event::FocusIn.is_mouse_event());
     }
 
     #[test]
     fn test_is_keyboard_event() {
-        assert!(Event::KeyDown {
-            key: Key::A,
-            modifiers: Modifiers::default()
-        }
-        .is_keyboard_event());
-        assert!(Event::KeyUp {
-            key: Key::A,
-            modifiers: Modifiers::default()
-        }
-        .is_keyboard_event());
+        assert!(
+            Event::KeyDown {
+                key: Key::A,
+                modifiers: Modifiers::default()
+            }
+            .is_keyboard_event()
+        );
+        assert!(
+            Event::KeyUp {
+                key: Key::A,
+                modifiers: Modifiers::default()
+            }
+            .is_keyboard_event()
+        );
         assert!(Event::CharInput { ch: 'x' }.is_keyboard_event());
 
         assert!(!Event::MouseMove { x: 0.0, y: 0.0 }.is_keyboard_event());
@@ -443,77 +491,96 @@ mod tests {
     #[test]
     fn test_is_move_event() {
         assert!(Event::MouseMove { x: 0.0, y: 0.0 }.is_move_event());
-        assert!(!Event::MouseDown {
-            x: 0.0,
-            y: 0.0,
-            button: MouseButton::Left
-        }
-        .is_move_event());
+        assert!(
+            !Event::MouseDown {
+                x: 0.0,
+                y: 0.0,
+                button: MouseButton::Left
+            }
+            .is_move_event()
+        );
     }
 
     #[test]
     fn test_is_release_event() {
-        assert!(Event::MouseUp {
-            x: 0.0,
-            y: 0.0,
-            button: MouseButton::Left
-        }
-        .is_release_event());
-        assert!(!Event::MouseDown {
-            x: 0.0,
-            y: 0.0,
-            button: MouseButton::Left
-        }
-        .is_release_event());
+        assert!(
+            Event::MouseUp {
+                x: 0.0,
+                y: 0.0,
+                button: MouseButton::Left
+            }
+            .is_release_event()
+        );
+        assert!(
+            !Event::MouseDown {
+                x: 0.0,
+                y: 0.0,
+                button: MouseButton::Left
+            }
+            .is_release_event()
+        );
     }
 
     #[test]
     fn test_is_press_event() {
-        assert!(Event::MouseDown {
-            x: 0.0,
-            y: 0.0,
-            button: MouseButton::Left
-        }
-        .is_press_event());
-        assert!(!Event::MouseUp {
-            x: 0.0,
-            y: 0.0,
-            button: MouseButton::Left
-        }
-        .is_press_event());
+        assert!(
+            Event::MouseDown {
+                x: 0.0,
+                y: 0.0,
+                button: MouseButton::Left
+            }
+            .is_press_event()
+        );
+        assert!(
+            !Event::MouseUp {
+                x: 0.0,
+                y: 0.0,
+                button: MouseButton::Left
+            }
+            .is_press_event()
+        );
     }
 
     #[test]
     fn test_is_broadcast() {
         // 鼠标移动/按下/释放/滚动 都是广播事件
         assert!(Event::MouseMove { x: 0.0, y: 0.0 }.is_broadcast());
-        assert!(Event::MouseDown {
-            x: 0.0,
-            y: 0.0,
-            button: MouseButton::Left
-        }
-        .is_broadcast());
-        assert!(Event::MouseUp {
-            x: 0.0,
-            y: 0.0,
-            button: MouseButton::Left
-        }
-        .is_broadcast());
-        assert!(Event::MouseScroll {
-            dx: 0.0,
-            dy: 0.0,
-            x: 0.0,
-            y: 0.0
-        }
-        .is_broadcast());
+        // MouseDown/MouseUp 是 hit-test 精确分发，不是广播
+        assert!(
+            !Event::MouseDown {
+                x: 0.0,
+                y: 0.0,
+                button: MouseButton::Left
+            }
+            .is_broadcast()
+        );
+        assert!(
+            !Event::MouseUp {
+                x: 0.0,
+                y: 0.0,
+                button: MouseButton::Left
+            }
+            .is_broadcast()
+        );
+        assert!(
+            Event::MouseScroll {
+                dx: 0.0,
+                dy: 0.0,
+                x: 0.0,
+                y: 0.0
+            }
+            .is_broadcast()
+        );
 
-        // 键盘事件不是广播
-        assert!(!Event::KeyDown {
-            key: Key::A,
-            modifiers: Modifiers::default()
-        }
-        .is_broadcast());
-        assert!(!Event::FocusIn.is_broadcast());
+        // 键盘/焦点事件是广播
+        assert!(
+            Event::KeyDown {
+                key: Key::A,
+                modifiers: Modifiers::default()
+            }
+            .is_broadcast()
+        );
+        assert!(Event::FocusIn.is_broadcast());
     }
 
     // === Modifiers ===

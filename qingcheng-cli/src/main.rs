@@ -120,15 +120,12 @@ fn manifest_path(root: &Path) -> PathBuf {
 }
 
 fn load_manifest() -> Result<Manifest, String> {
-    let root = find_project_root().ok_or_else(|| {
-        "manifest not found, expected at docs/api-manifest.json".to_string()
-    })?;
+    let root = find_project_root()
+        .ok_or_else(|| "manifest not found, expected at docs/api-manifest.json".to_string())?;
     let path = manifest_path(&root);
-    let data = std::fs::read(&path).map_err(|e| {
-        format!("manifest not found, expected at docs/api-manifest.json ({})", e)
-    })?;
-    serde_json::from_slice(&data)
-        .map_err(|e| format!("failed to parse manifest: {}", e))
+    let data = std::fs::read(&path)
+        .map_err(|e| format!("manifest not found, expected at docs/api-manifest.json ({e})"))?;
+    serde_json::from_slice(&data).map_err(|e| format!("failed to parse manifest: {e}"))
 }
 
 // ---------------------------------------------------------------------------
@@ -172,7 +169,7 @@ fn cmd_list(category: &str) {
             print_categories(&manifest);
         }
         other => {
-            eprintln!("unknown category: {}", other);
+            eprintln!("unknown category: {other}");
             eprintln!("available categories: components, layouts, styles, examples, all");
             std::process::exit(1);
         }
@@ -191,45 +188,58 @@ fn cmd_explain(name: &str) {
     };
     let lower = name.to_lowercase();
 
-    if let Some(c) = manifest.components.iter().find(|c| c.name.to_lowercase() == lower) {
+    if let Some(c) = manifest
+        .components
+        .iter()
+        .find(|c| c.name.to_lowercase() == lower)
+    {
         println!("name: {}", c.name);
         println!("category: {}", c.category);
         println!("new: {}", c.new_signature);
         println!("default_size: {}", c.default_size);
         println!("builders:");
         for b in &c.builders {
-            println!("  - {}", b);
+            println!("  - {b}");
         }
         let events = if c.events.is_empty() {
             "(none)".to_string()
         } else {
             c.events.join(", ")
         };
-        println!("events: {}", events);
+        println!("events: {events}");
         println!("note: {}", c.note);
         println!("example: {}", c.example);
         return;
     }
 
-    if let Some(l) = manifest.layouts.iter().find(|l| l.name.to_lowercase() == lower) {
+    if let Some(l) = manifest
+        .layouts
+        .iter()
+        .find(|l| l.name.to_lowercase() == lower)
+    {
         println!("name: {}", l.name);
         println!("constructor: {}", l.constructor);
         println!("builders:");
         for b in &l.builders {
-            println!("  - {}", b);
+            println!("  - {b}");
         }
         println!("note: {}", l.note);
         return;
     }
 
-    if let Some(p) = manifest.styles.presets.iter().find(|p| p.name.to_lowercase() == lower) {
+    if let Some(p) = manifest
+        .styles
+        .presets
+        .iter()
+        .find(|p| p.name.to_lowercase() == lower)
+    {
         println!("name: {}", p.name);
         println!("usage: {}", p.usage);
         println!("desc: {}", p.desc);
         return;
     }
 
-    eprintln!("item not found: {}", name);
+    eprintln!("item not found: {name}");
     eprintln!("try: qc list all");
     std::process::exit(1);
 }
@@ -256,7 +266,7 @@ fn cmd_example(name: &str) {
         println!("{}", e.code);
         return;
     }
-    eprintln!("example not found: {}", name);
+    eprintln!("example not found: {name}");
     list_available_examples(&Some(manifest));
     std::process::exit(1);
 }
@@ -279,31 +289,31 @@ fn cmd_recipe(name: &str) {
         .cloned()
     {
         let r = &manifest.recipes[&k];
-        println!("recipe: {}", k);
+        println!("recipe: {k}");
         println!("desc: {}", r.desc);
         println!();
         println!("structure:");
         for s in &r.structure {
-            println!("  {}", s);
+            println!("  {s}");
         }
         println!();
         println!("spacing: {}", r.spacing_rhythm);
         println!();
         println!("content_checklist:");
         for c in &r.content_checklist {
-            println!("  - {}", c);
+            println!("  - {c}");
         }
         println!();
         println!("anti_patterns:");
         for a in &r.anti_patterns {
-            println!("  ! {}", a);
+            println!("  ! {a}");
         }
         println!();
         println!("code:");
         println!("{}", r.code);
         return;
     }
-    eprintln!("recipe not found: {}", name);
+    eprintln!("recipe not found: {name}");
     eprintln!("try: qc list recipes");
     std::process::exit(1);
 }
@@ -339,7 +349,7 @@ fn cmd_verify(file: &str) {
             let tail_len = 20;
             let start = combined.len().saturating_sub(tail_len);
             for line in &combined[start..] {
-                println!("{}", line);
+                println!("{line}");
             }
 
             if !status.success() {
@@ -347,7 +357,7 @@ fn cmd_verify(file: &str) {
             }
         }
         Err(e) => {
-            eprintln!("failed to run cargo check: {}", e);
+            eprintln!("failed to run cargo check: {e}");
             std::process::exit(1);
         }
     }
@@ -378,7 +388,7 @@ fn require_manifest() -> Option<Manifest> {
     match load_manifest() {
         Ok(m) => Some(m),
         Err(e) => {
-            eprintln!("{}", e);
+            eprintln!("{e}");
             None
         }
     }
@@ -412,7 +422,7 @@ fn list_available_examples(manifest: &Option<Manifest>) {
     if let Some(m) = manifest {
         eprintln!("available examples:");
         for k in sorted_example_keys(m) {
-            eprintln!("  {}", k);
+            eprintln!("  {k}");
         }
     }
 }
@@ -450,7 +460,7 @@ fn main() {
             print_help();
         }
         other => {
-            eprintln!("unknown command: {}", other);
+            eprintln!("unknown command: {other}");
             print_help();
             std::process::exit(1);
         }

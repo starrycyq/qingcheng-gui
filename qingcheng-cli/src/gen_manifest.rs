@@ -14,7 +14,7 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use serde_json::{json, Map, Value};
+use serde_json::{Map, Value, json};
 
 // ---------------------------------------------------------------------------
 // 源码扫描
@@ -62,12 +62,12 @@ fn extract_impl_body(src: &str, type_name: &str) -> String {
     let mut bodies = Vec::new();
 
     for needle in &[
-        format!("impl {} {{", type_name),
-        format!("impl Component for {} {{", type_name),
-        format!("impl Interactive for {} {{", type_name),
+        format!("impl {type_name} {{"),
+        format!("impl Component for {type_name} {{"),
+        format!("impl Interactive for {type_name} {{"),
     ] {
         let mut search_from = 0;
-        while let Some(start) = src[search_from..].find(&needle.as_str()) {
+        while let Some(start) = src[search_from..].find(needle.as_str()) {
             let abs_start = search_from + start + needle.len();
             if let Some(body) = extract_braced_block(&src[abs_start..]) {
                 let body_len = body.len();
@@ -211,7 +211,7 @@ fn find_closing_paren(s: &str) -> Option<usize> {
 /// 提取 `pub enum Name { ... }` 的所有变体名
 fn extract_enum_variants(src: &str, enum_name: &str) -> Vec<String> {
     let mut variants = Vec::new();
-    let needle = format!("pub enum {} {{", enum_name);
+    let needle = format!("pub enum {enum_name} {{");
     if let Some(start) = src.find(&needle) {
         let body_start = start + needle.len();
         if let Some(end) = src[body_start..].find('}') {
@@ -365,8 +365,15 @@ fn is_builder_method(name: &str) -> bool {
         || name.starts_with("on_")
         || matches!(
             name,
-            "range" | "value" | "checked" | "clickable" | "add_child"
-                | "remove_child" | "add_button" | "with_tabs" | "with_options"
+            "range"
+                | "value"
+                | "checked"
+                | "clickable"
+                | "add_child"
+                | "remove_child"
+                | "add_button"
+                | "with_tabs"
+                | "with_options"
         )
 }
 
@@ -398,7 +405,7 @@ fn find_project_root() -> PathBuf {
 fn generate_components(root: &Path) -> Vec<Value> {
     let widgets_dir = root.join("src").join("ui").join("widgets");
     let mut entries: Vec<_> = fs::read_dir(&widgets_dir)
-        .unwrap_or_else(|e| panic!("read widgets dir failed: {}", e))
+        .unwrap_or_else(|e| panic!("read widgets dir failed: {e}"))
         .filter_map(|e| e.ok())
         .map(|e| e.path())
         .filter(|p| p.extension().map(|e| e == "rs").unwrap_or(false))
@@ -447,7 +454,7 @@ fn generate_components(root: &Path) -> Vec<Value> {
             .iter()
             .filter(|(n, _)| is_builder_method(n) && n != &new_name)
             .map(|(n, s)| {
-                let paren_offset = find_params_paren_offset(s).unwrap_or_else(|| s.len());
+                let paren_offset = find_params_paren_offset(s).unwrap_or(s.len());
                 let args = s.get(paren_offset..).unwrap_or("()");
                 format!("{}{}", n, simplify_args(args))
             })
@@ -469,27 +476,19 @@ fn generate_components(root: &Path) -> Vec<Value> {
         let meta_obj = meta.as_object_mut().unwrap();
 
         // 构造 new_signature
-        let new_signature = format!("{}::{}", component_name, new_sig);
+        let new_signature = format!("{component_name}::{new_sig}");
 
         // events: 从 builder 里推断（on_* 方法），取方法名（`<` 或 `(` 之前的部分）
         let events: Vec<String> = builders
             .iter()
             .filter(|b| b.starts_with("on_"))
-            .map(|b| {
-                b.split(|c| c == '<' || c == '(')
-                    .next()
-                    .unwrap_or("")
-                    .to_string()
-            })
+            .map(|b| b.split(['<', '(']).next().unwrap_or("").to_string())
             .collect();
 
         let mut comp = Map::new();
         comp.insert("name".to_string(), json!(component_name));
         comp.insert("category".to_string(), meta_obj.remove("category").unwrap());
-        comp.insert(
-            "new_signature".to_string(),
-            json!(new_signature),
-        );
+        comp.insert("new_signature".to_string(), json!(new_signature));
         comp.insert(
             "default_size".to_string(),
             meta_obj.remove("default_size").unwrap(),
@@ -497,10 +496,7 @@ fn generate_components(root: &Path) -> Vec<Value> {
         comp.insert("builders".to_string(), json!(builders));
         comp.insert("events".to_string(), json!(events));
         comp.insert("note".to_string(), meta_obj.remove("note").unwrap());
-        comp.insert(
-            "example".to_string(),
-            meta_obj.remove("example").unwrap(),
-        );
+        comp.insert("example".to_string(), meta_obj.remove("example").unwrap());
 
         components.push(Value::Object(comp));
     }
@@ -574,11 +570,11 @@ fn generate_presets(root: &Path) -> Vec<Value> {
         .map(|(n, _)| {
             let desc = descs.get(n.as_str()).copied().unwrap_or("");
             let usage = if n == "qingcheng_card" {
-                format!("container.base.style = {}();", n)
+                format!("container.base.style = {n}();")
             } else if n == "qingcheng_input" {
-                format!("input.base.style = {}();", n)
+                format!("input.base.style = {n}();")
             } else {
-                format!("btn.base.style = {}();", n)
+                format!("btn.base.style = {n}();")
             };
             json!({
                 "name": n,
@@ -604,8 +600,7 @@ fn main() {
     eprintln!("  found {} presets", presets.len());
 
     // 读取现有 manifest，保留人工部分
-    let existing = fs::read_to_string(&manifest_path)
-        .expect("read existing manifest failed");
+    let existing = fs::read_to_string(&manifest_path).expect("read existing manifest failed");
     let mut manifest: Value =
         serde_json::from_str(&existing).expect("parse existing manifest failed");
 

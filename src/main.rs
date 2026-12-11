@@ -2,9 +2,9 @@
 
 #![allow(clippy::uninlined_format_args)]
 
+use qingcheng_gui::prelude::qingcheng::{self, flame, growth};
 use qingcheng_gui::prelude::*;
 use qingcheng_gui::presets;
-use qingcheng_gui::prelude::qingcheng::{self, flame, growth};
 
 fn main() {
     App::new("清诚 AI · Rust GUI Framework", 960, 720)
@@ -274,14 +274,14 @@ fn build_ui(root: &mut Container, toast: &mut ToastManager, _dialog: &mut Dialog
                 }
             });
 
-        let mut num = Label::new(&format!("num_{}", i), &format!("#{:02}", i))
+        let mut num = Label::new(&format!("num_{}", i), format!("#{:02}", i))
             .with_foreground(qingcheng::neutral::C400)
             .with_text_size(13.0);
         num.base.size = Size::new(30.0, 20.0);
 
         let mut text = Label::new(
             &format!("text_{}", i),
-            &format!("列表项示例内容 —— 第 {} 条数据", i),
+            format!("列表项示例内容 —— 第 {} 条数据", i),
         )
         .with_foreground(qingcheng::neutral::C800)
         .with_text_size(14.0);

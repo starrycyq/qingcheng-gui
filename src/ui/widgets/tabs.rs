@@ -75,13 +75,14 @@ pub struct Tabs {
     hovered: bool,
     hovered_tab: Option<usize>,
     tab_height: f32,
-    /// 指示器当前位置（动画插值）
+    /// 指示器当前位置（动画插值）：表示指示器**中心**的 x 坐标
     indicator_x: f32,
     /// 指示器目标位置
     indicator_target_x: f32,
     /// 指示器当前宽度
+    #[allow(dead_code)]
     indicator_width: f32,
-    /// 指示器目标宽度
+    /// 指示器目标宽度（由渲染阶段按文字实测宽度决定，这里只做兜底）
     indicator_target_width: f32,
     /// 指示器动画
     indicator_anim: Animation,
@@ -128,6 +129,15 @@ impl Tabs {
     pub fn with_rect(mut self, x: f32, y: f32, w: f32, h: f32) -> Self {
         self.base.rect = crate::framework::Rect::new(x, y, w, h);
         self.base.relative_rect = crate::framework::Rect::new(x, y, w, h);
+        if w > 0.0 || h > 0.0 {
+            self.base.size = crate::framework::Size::new(w, h);
+        }
+        self
+    }
+
+    /// 链式设置尺寸（flex 下 0 表示 auto 拉伸）
+    pub fn with_size(mut self, w: f32, h: f32) -> Self {
+        self.base.size = crate::framework::Size::new(w, h);
         self
     }
 
@@ -206,11 +216,11 @@ impl Tabs {
         }
     }
 
-    /// 启动指示器位置动画
+    /// 启动指示器位置动画（x 始终是中心坐标）
     fn start_indicator_animation(&mut self) {
         let target_tab = self.tab_rect(self.active_index);
         self.indicator_target_width = target_tab.w * 0.5;
-        self.indicator_target_x = target_tab.x + (target_tab.w - self.indicator_target_width) / 2.0;
+        self.indicator_target_x = target_tab.x + target_tab.w / 2.0;
 
         // 设置动画起点 - 使用当前指示器位置作为起点
         self.indicator_anim.from = self.indicator_x;
@@ -299,8 +309,10 @@ impl Tabs {
 
     fn update_indicator(&mut self) {
         let target_tab = self.tab_rect(self.active_index);
-        self.indicator_x = target_tab.x + (target_tab.w - self.indicator_width) / 2.0;
+        // 真实宽度在 render 里按文字实测宽度算；这里只存兜底值和中心坐标。
+        // x 统一按指示器中心记录，避免宽度变化时位置漂移。
         self.indicator_width = target_tab.w * 0.5;
+        self.indicator_x = target_tab.x + target_tab.w / 2.0;
         self.indicator_target_x = self.indicator_x;
         self.indicator_target_width = self.indicator_width;
     }
@@ -391,14 +403,9 @@ impl Component for Tabs {
     }
 
     fn size_hint(&self) -> Size {
-        // 宽度：优先用显式设置，否则用 rect，最后 0（auto stretch）
-        let w = if self.base.size.width > 0.0 {
-            self.base.size.width
-        } else if self.base.rect.w > 0.0 {
-            self.base.rect.w
-        } else {
-            0.0
-        };
+        // 宽度只用显式 size（0 = auto 拉伸）；不能回退到上一次的 rect.w，
+        // 否则窗口缩小时宽度会粘在旧值上并溢出。
+        let w = self.base.size.width.max(0.0);
 
         // 高度：显式设置优先，否则自动计算 tab_height + 内容区高度
         let content_h = if self.active_index < self.children.len() {
@@ -413,6 +420,28 @@ impl Component for Tabs {
         };
 
         Size::new(w, h)
+    }
+
+    fn handle_event_bubbling(&mut self, event: &Event) -> crate::framework::EventResult {
+        // children_mut 返回全部页面（供 child_ops 增删），但事件只能进激活页。
+        // 默认实现会用 children_mut 做命中，隐藏页的按钮会被一起触发。
+        let mut result = crate::framework::EventResult::none();
+        if let Some(page) = self.children.get_mut(self.active_index) {
+            if page.is_visible() && page.hit_test_for_event(event) {
+                let r = page.handle_event_bubbling(event);
+                result.actions.extend(r.actions);
+                result.stop_bubble = r.stop_bubble;
+                result.prevent_default = r.prevent_default;
+            }
+        }
+        if !result.prevent_default {
+            // in_bubble 让 Tabs::update 跳过子页转发（已处理），但仍处理标签栏交互
+            self.set_in_bubble(true);
+            let actions = self.update(0.0, std::slice::from_ref(event));
+            self.set_in_bubble(false);
+            result.actions.extend(actions);
+        }
+        result
     }
 
     fn children(&self) -> Option<&[Box<dyn Component>]> {
@@ -454,7 +483,8 @@ impl Component for Tabs {
                 self.indicator_x = self.indicator_anim.current;
                 self.indicator_width = self.indicator_target_width;
             }
-            crate::framework::AnimationState::Completed | crate::framework::AnimationState::Idle => {
+            crate::framework::AnimationState::Completed
+            | crate::framework::AnimationState::Idle => {
                 self.indicator_x = self.indicator_target_x;
                 self.indicator_width = self.indicator_target_width;
             }
@@ -525,16 +555,15 @@ impl Component for Tabs {
     }
 
     fn render(&self, renderer: &mut Renderer) {
-        let rect = self.base.rect;
+        if !self.base.visible {
+            return;
+        }
+        let rect = self.base.effective_rect();
         let style = &self.base.style;
         let opacity = self.base.effective_opacity();
 
-        // 背景（主题感知：透明背景用页面背景色）
-        let bg = if style.background.a < 0.01 {
-            crate::framework::qingcheng::bg_primary(self.base.theme)
-        } else {
-            style.background
-        };
+        // 背景：透明就不画（不能拿页面底色填满，否则会盖住父卡片）
+        let bg = style.background;
         if bg.a > 0.0 {
             renderer.draw_rounded_rect(
                 rect.x,
@@ -747,32 +776,41 @@ impl Component for Tabs {
 
         // 指示器（Line 类型）- 平滑动画
         if self.tabs_type == TabsType::Line {
-            let indicator_width = self.indicator_width;
-            let indicator_x = self.indicator_x;
+            // 指示器宽度跟随标签文字的实测宽度，而不是 tab 宽度的一半：
+            // 标签少、tab 很宽时（例如两个标签铺满 1100px），按 tab 算会画出一条
+            // 比文字长好几倍的橙色横杠，视觉上完全不像"选中下划线"。
+            let active_label = self
+                .tabs
+                .get(self.active_index)
+                .map(|t| t.label.as_str())
+                .unwrap_or("");
+            let (text_w, text_h) = renderer.text_renderer.measure_text(
+                active_label,
+                14.0,
+                "",
+                crate::text::FontStyle::Bold,
+                0.0,
+            );
+            let active_tab = self.tab_rect(self.active_index);
+            let bar_w = (text_w + 16.0).min((active_tab.w - 8.0).max(8.0));
+            // indicator_x 是中心坐标：动画只改中心，宽度变化不会让下划线左右跳动
+            let bar_x = self.indicator_x - bar_w / 2.0;
+            let bar_h = 3.0;
+            // 下划线紧贴文字下沿（而不是沉到标签栏底部），
+            // 既不会压到下方内容卡片，也不会和文字之间空出一大片
+            let text_top = active_tab.y + (active_tab.h - text_h) / 2.0;
+            let bar_y = (text_top + text_h + 3.0).min(rect.y + self.tab_height - bar_h - 1.0);
 
-            // 主指示器线 - 使用动画插值的位置
+            // 单层实心圆角条：不加发光晕边，避免边缘发虚、橙色被冲淡
             renderer.draw_rounded_rect(
-                indicator_x,
-                rect.y + self.tab_height - 3.0,
-                indicator_width,
-                3.0,
-                1.5,
+                bar_x,
+                bar_y,
+                bar_w,
+                bar_h,
+                bar_h / 2.0,
                 crate::framework::qingcheng::flame::C500
                     .with_alpha(opacity)
                     .to_array(),
-            );
-
-            // 指示器发光效果
-            let glow_color = crate::framework::qingcheng::flame::C500
-                .with_alpha(opacity * 0.3)
-                .to_array();
-            renderer.draw_rounded_rect(
-                indicator_x,
-                rect.y + self.tab_height - 4.0,
-                indicator_width,
-                5.0,
-                2.5,
-                glow_color,
             );
         }
 

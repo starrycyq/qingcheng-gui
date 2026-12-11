@@ -1,7 +1,7 @@
 # 清诚 GUI (QingCheng GUI)
 
 [![Rust](https://img.shields.io/badge/rust-1.88%2B-orange.svg)](https://www.rust-lang.org)
-[![License](https://img.shields.io/badge/license-MIT%2FApache--2.0-blue.svg)](LICENSE)
+[![License](https://img.shields.io/badge/license-MIT%2FApache--2.0-blue.svg)](LICENSE-MIT)
 
 > **清诚 AI · 创造，无限可能**
 
@@ -11,13 +11,14 @@
 
 - **清诚设计系统** - 火焰与生长双主题，完整的 10 阶色阶体系
 - **高性能渲染** - OpenGL 3.3 硬件加速，SDF 距离场抗锯齿圆角、高斯模糊阴影
-- **15 个核心组件** - Button / Label / Input / Checkbox / Slider / Select / Container / ScrollContainer / Tabs / Dialog / Toast / Badge / Image / Table / TextEditor
+- **17 个核心组件** - Button / Label / Input / Checkbox / Slider / Select / Container / ScrollContainer / ListView / NavigationView / Tabs / Dialog / Toast / Badge / Image / Table / TextEditor
 - **Flex 布局引擎** - 支持 Wrap 换行、Grid、Stack、Absolute 四种布局
 - **流畅动画** - 17 种缓动函数 + 循环/Yoyo/无限循环
 - **高级文本** - 阴影、描边、发光、渐变效果，支持中文与 IME 输入
 - **类型安全** - 充分利用 Rust 的类型系统
-- **亮暗双模式** - 运行时主题切换 API（`App::set_theme`），组件感知主题色板
+- **亮暗双模式** - 色板与主题枚举已就绪（`qingcheng::light::*` / `dark::*`），但组件尚未全部按主题自动换色，见「已知限制」
 - **事件分发** - MouseDown/MouseUp hit-test 精确分发 + 冒泡，MouseMove 广播 hover 检测
+- **运行时更新** - `AppHandle` 句柄（可跨线程）改文本/样式/显隐/增删子组件、切主题、弹提示、退出，改动在下一帧统一应用
 - **文件对话框** - 跨平台打开/保存/选择目录（`open_file` / `save_file` / `pick_directory`）
 - **国际化** - 简单翻译机制（`set_locale` / `tr`），内置中英双语
 - **键盘导航** - Tab/Shift+Tab 焦点循环，聚焦按钮 Enter/Space 激活，焦点序随运行时增删重建
@@ -39,20 +40,26 @@ use qingcheng_gui::prelude::*;
 use qingcheng_gui::presets::*;
 
 fn main() {
-    let mut app = App::new("我的应用", 800, 600);
+    let app = App::new("我的应用", 800, 600);
+    let ui = app.handle();   // 运行期句柄（改文本/样式/显隐/主题…）
 
-    app.run(|root: &mut Container, _toast, _dialog, _toast_req| {
+    app.run(move |root: &mut Container, _toast, _dialog, _toast_req| {
         root.base.style = Style::default()
             .background(qingcheng::light::BG_PRIMARY);
 
+        let ui_click = ui.clone();
         let mut btn = Button::new("btn", "点击我")
             .with_rect(50.0, 100.0, 120.0, 40.0)
-            .on_click(|| println!("Hello, QingCheng!"));
+            .on_click(move || ui_click.set_text("hint", "按钮已点击"));
         btn.base.style = qingcheng_flame();
         root.add_child(Box::new(btn));
 
+        root.add_child(Box::new(
+            Label::new("hint", "点击上面的按钮").with_rect(50.0, 160.0, 280.0, 30.0),
+        ));
+
         let input = Input::new("input", "请输入内容...")
-            .with_rect(50.0, 160.0, 280.0, 44.0)
+            .with_rect(50.0, 210.0, 280.0, 44.0)
             .on_change(|value| println!("输入: {}", value));
         root.add_child(Box::new(input));
     });
@@ -98,6 +105,8 @@ input.base.style = presets::qingcheng_input();
 ### 容器组件
 - **Container** - 通用容器，支持 Flex/Stack/Absolute/Grid 布局
 - **ScrollContainer** - 滚动容器，支持鼠标滚轮与拖拽滚动条
+- **ListView** - 列表容器，固定行高、虚拟布局，配合 ScrollContainer 使用
+- **NavigationView** - 多页面导航容器，同一时刻只显示一个激活页
 - **Tabs** - 标签页，支持多种样式和位置
 
 ### 反馈组件
@@ -107,6 +116,10 @@ input.base.style = presets::qingcheng_input();
 
 ### 媒体组件
 - **Image** - 图片组件，支持多种填充模式
+
+### 文本与表格
+- **TextEditor** - 多行文本编辑器，支持选区、光标移动、剪贴板与 IME
+- **Table** - 表格，固定表头 + 行高（配合 ScrollContainer 滚动）
 
 ## 布局系统
 
@@ -127,7 +140,7 @@ container.base.layout = Layout::flex_col()
 
 // Stack 堆叠布局
 let mut container = Container::new("stack");
-container.base.layout = Layout::Stack { align: Align::Center };
+container.base.layout = Layout::stack(Align::Center);
 
 // Grid 网格布局
 let mut container = Container::new("grid");
@@ -137,11 +150,9 @@ container.base.layout = Layout::grid(3, 2).gap(8.0);
 ## 动画系统
 
 ```rust
-// 创建动画
-let mut anim = Animation::new(0.0)
-    .target(1.0)
-    .speed(10.0)
-    .easing(Easing::EaseOutBack);
+// 创建动画：从 0.0 开始，目标值通过 set_target 设置
+let mut anim = Animation::new(0.0).duration(0.3).easing(Easing::EaseOutBack);
+anim.set_target(1.0);   // 启动动画（起点自动取当前值）
 
 // 在 update 中更新
 anim.update(dt);

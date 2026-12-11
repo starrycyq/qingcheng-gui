@@ -52,6 +52,9 @@ impl Checkbox {
     pub fn with_rect(mut self, x: f32, y: f32, w: f32, h: f32) -> Self {
         self.base.rect = Rect::new(x, y, w, h);
         self.base.relative_rect = Rect::new(x, y, w, h);
+        if w > 0.0 || h > 0.0 {
+            self.base.size = Size::new(w, h);
+        }
         self
     }
 
@@ -104,6 +107,17 @@ impl_component_base!(Checkbox {
         Size::new(20.0 + 10.0 + text_width + 8.0, 32.0)
     }
 
+    fn is_focusable(&self) -> bool {
+        true
+    }
+
+    fn set_focused(&mut self, focused: bool) {
+        self.focused = focused;
+        if !focused {
+            self.pressed = false;
+        }
+    }
+
     fn update(&mut self, dt: f32, events: &[Event]) -> Vec<crate::framework::Action> {
         self.base.update_animations(dt);
         self.check_anim.update(dt);
@@ -150,6 +164,10 @@ impl_component_base!(Checkbox {
                             cb(self.checked);
                         }
                     }
+                }
+                Event::PointerRelease => {
+                    // 释放兜底：鼠标在组件外松开时 MouseUp 不会送达
+                    self.pressed = false;
                 }
                 _ => {}
             }
@@ -332,12 +350,20 @@ mod tests {
         let mut cb = make_checkbox("cb1", "Agree");
         cb.base.rect = Rect::new(0.0, 0.0, 200.0, 32.0);
 
-        let events = vec![Event::MouseDown { x: 10.0, y: 16.0, button: MouseButton::Left }];
+        let events = vec![Event::MouseDown {
+            x: 10.0,
+            y: 16.0,
+            button: MouseButton::Left,
+        }];
         cb.update(0.0, &events);
         assert!(cb.pressed);
         assert!(!cb.checked);
 
-        let events = vec![Event::MouseUp { x: 10.0, y: 16.0, button: MouseButton::Left }];
+        let events = vec![Event::MouseUp {
+            x: 10.0,
+            y: 16.0,
+            button: MouseButton::Left,
+        }];
         let actions = cb.update(0.0, &events);
         assert!(cb.checked);
         assert_eq!(actions.len(), 1);
@@ -351,11 +377,21 @@ mod tests {
 
         let last_state = Rc::new(Cell::new(false));
         let s = Rc::clone(&last_state);
-        cb.on_toggle = Some(Box::new(move |v| { s.set(v); }));
+        cb.on_toggle = Some(Box::new(move |v| {
+            s.set(v);
+        }));
 
         let events = vec![
-            Event::MouseDown { x: 10.0, y: 16.0, button: MouseButton::Left },
-            Event::MouseUp { x: 10.0, y: 16.0, button: MouseButton::Left },
+            Event::MouseDown {
+                x: 10.0,
+                y: 16.0,
+                button: MouseButton::Left,
+            },
+            Event::MouseUp {
+                x: 10.0,
+                y: 16.0,
+                button: MouseButton::Left,
+            },
         ];
         cb.update(0.0, &events);
         assert!(last_state.get());

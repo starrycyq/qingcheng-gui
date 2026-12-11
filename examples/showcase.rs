@@ -9,51 +9,94 @@ use qingcheng_gui::presets;
 use qingcheng_gui::text::FontStyle;
 
 fn main() {
-    App::new("清诚设计系统 · Showcase", 1200, 800)
-        .background(qingcheng::neutral::C50.to_array())
-        .run(|root, toast, _dialog, _toast_req| {
-            root.set_layout(Layout::flex_row().gap(0.0).align(Align::Stretch));
-            root.base.style = Style::default()
-                .background(qingcheng::neutral::C50)
-                .padding(Padding::all(0.0));
+    let app = App::new("清诚设计系统 · Showcase", 1200, 800)
+        .background(qingcheng::neutral::C50.to_array());
+    // 侧边栏导航靠句柄驱动（框架不再内置任何业务 id 逻辑）
+    let ui = app.handle();
 
-            root.add_child(Box::new(build_sidebar()));
+    app.run(move |root, toast, _dialog, _toast_req| {
+        root.set_layout(Layout::flex_row().gap(0.0).align(Align::Stretch));
+        root.base.style = Style::default()
+            .background(qingcheng::neutral::C50)
+            .padding(Padding::all(0.0));
 
-            let mut main = ScrollContainer::new("main");
-            // width=1.0 作为 flex 比例因子，让 main 填满侧边栏之外的剩余宽度
-            // (size (0,0) 会被 size_hint 当作默认 400px 固定值，导致内容区过窄)
-            main.base.size = Size::new(1.0, 0.0);
-            main.set_layout(Layout::flex_col().gap(0.0).align(Align::Stretch));
-            main.base.style = Style::default()
-                .background(qingcheng::neutral::C50)
-                .padding(Padding::new(56.0, 56.0, 64.0, 64.0));
+        root.add_child(Box::new(build_sidebar(&ui)));
 
-            main.add_child(Box::new(build_hero()));
-            main.add_child(Box::new(separator()));
-            main.add_child(Box::new(build_principles()));
-            main.add_child(Box::new(separator()));
-            main.add_child(Box::new(build_colors()));
-            main.add_child(Box::new(separator()));
-            main.add_child(Box::new(build_themes()));
-            main.add_child(Box::new(separator()));
-            main.add_child(Box::new(build_typography()));
-            main.add_child(Box::new(separator()));
-            main.add_child(Box::new(build_spacing_radius()));
-            main.add_child(Box::new(separator()));
-            main.add_child(Box::new(build_shadow_motion()));
-            main.add_child(Box::new(separator()));
-            main.add_child(Box::new(build_components()));
-            main.add_child(Box::new(separator()));
-            main.add_child(Box::new(build_presets()));
+        let mut main = ScrollContainer::new("main");
+        // width=1.0 作为 flex 比例因子，让 main 填满侧边栏之外的剩余宽度
+        // (size (0,0) 会被 size_hint 当作默认 400px 固定值，导致内容区过窄)
+        main.base.size = Size::new(1.0, 0.0);
+        main.set_layout(Layout::flex_col().gap(0.0).align(Align::Stretch));
+        main.base.style = Style::default()
+            .background(qingcheng::neutral::C50)
+            .padding(Padding::new(56.0, 56.0, 64.0, 64.0));
 
-            main.auto_content_size();
-            root.add_child(Box::new(main));
+        main.add_child(Box::new(build_hero()));
+        main.add_child(Box::new(separator()));
+        main.add_child(Box::new(build_principles()));
+        main.add_child(Box::new(separator()));
+        main.add_child(Box::new(build_colors()));
+        main.add_child(Box::new(separator()));
+        main.add_child(Box::new(build_themes()));
+        main.add_child(Box::new(separator()));
+        main.add_child(Box::new(build_typography()));
+        main.add_child(Box::new(separator()));
+        main.add_child(Box::new(build_spacing_radius()));
+        main.add_child(Box::new(separator()));
+        main.add_child(Box::new(build_shadow_motion()));
+        main.add_child(Box::new(separator()));
+        main.add_child(Box::new(build_components()));
+        main.add_child(Box::new(separator()));
+        main.add_child(Box::new(build_presets()));
 
-            toast.show_info("清诚设计系统 v2 — 9 大板块全景展示，滚动查看");
-        });
+        main.auto_content_size();
+        root.add_child(Box::new(main));
+
+        toast.show_info("清诚设计系统 v2 — 9 大板块全景展示，滚动查看");
+    });
 }
 
 // ==================== 基础辅助函数 ====================
+
+/// 侧边栏高亮：只改颜色，保留原有字号/内边距
+fn highlight_nav(ui: &AppHandle, active: usize) {
+    for i in 0..9 {
+        let num = format!("{:02}", i + 1);
+        let is_active = i == active;
+        let (bg, hover, press) = if is_active {
+            (
+                qingcheng::flame::C50,
+                qingcheng::flame::C100,
+                qingcheng::flame::C200,
+            )
+        } else {
+            (
+                Rgba::TRANSPARENT,
+                qingcheng::neutral::C100,
+                qingcheng::neutral::C200,
+            )
+        };
+        ui.update_style(format!("nav_{num}"), move |s| {
+            s.background = bg;
+            s.hover_background = Some(hover);
+            s.active_background = Some(press);
+        });
+
+        let num_color = if is_active {
+            qingcheng::flame::C500
+        } else {
+            qingcheng::neutral::C400
+        };
+        ui.update_style(format!("nav_{num}_n"), move |s| s.foreground = num_color);
+
+        let name_color = if is_active {
+            qingcheng::flame::C700
+        } else {
+            qingcheng::neutral::C600
+        };
+        ui.update_style(format!("nav_{num}_l"), move |s| s.foreground = name_color);
+    }
+}
 
 /// 粗体 Label
 fn bold_label(id: &str, text: &str, color: Rgba, size: f32) -> Label {
@@ -127,13 +170,13 @@ fn section_header(id: &str, title: &str, subtitle: &str) -> Container {
         .padding(Padding::new(0.0, 0.0, 0.0, 32.0))
         .corner_radius(0.0);
     h.add_child(Box::new(bold_label(
-        &format!("{}_title", id),
+        &format!("{id}_title"),
         title,
         qingcheng::neutral::C900,
         30.0,
     )));
     h.add_child(Box::new(label(
-        &format!("{}_sub", id),
+        &format!("{id}_sub"),
         subtitle,
         qingcheng::neutral::C500,
         14.0,
@@ -159,7 +202,7 @@ fn card(id: &str) -> Container {
 fn titled_card(id: &str, title: &str) -> Container {
     let mut c = card(id);
     c.add_child(Box::new(bold_label(
-        &format!("{}_h", id),
+        &format!("{id}_h"),
         title,
         qingcheng::neutral::C900,
         14.0,
@@ -192,12 +235,7 @@ fn pill(id: &str, text: &str, bg: Rgba, fg: Rgba, border: Option<Rgba>) -> Conta
         style = style.border(Border::new(1.0, bc));
     }
     p.base.style = style;
-    p.add_child(Box::new(label(
-        &format!("{}_t", id),
-        text,
-        fg,
-        12.0,
-    )));
+    p.add_child(Box::new(label(&format!("{id}_t"), text, fg, 12.0)));
     p
 }
 
@@ -225,7 +263,7 @@ fn col_between(gap: f32) -> Layout {
 
 // ==================== 侧边栏 ====================
 
-fn build_sidebar() -> Container {
+fn build_sidebar(ui: &AppHandle) -> Container {
     let mut sidebar = Container::new("sidebar");
     sidebar.base.size = Size::new(240.0, 0.0);
     sidebar.set_layout(Layout::flex_col().gap(4.0).align(Align::Stretch));
@@ -268,21 +306,21 @@ fn build_sidebar() -> Container {
     brand.add_child(Box::new(brand_text));
     sidebar.add_child(Box::new(brand));
 
-    // 导航项
+    // 导航项：(编号, 名称, 目标区块 id)
     let nav_items = [
-        ("01", "概览"),
-        ("02", "设计原则"),
-        ("03", "色彩系统"),
-        ("04", "亮暗模式"),
-        ("05", "字体系统"),
-        ("06", "间距圆角"),
-        ("07", "阴影动效"),
-        ("08", "组件库"),
-        ("09", "预设样式"),
+        ("01", "概览", "sec_hero"),
+        ("02", "设计原则", "sec_principles"),
+        ("03", "色彩系统", "sec_colors"),
+        ("04", "亮暗模式", "sec_themes"),
+        ("05", "字体系统", "sec_typo"),
+        ("06", "间距圆角", "sec_spacing"),
+        ("07", "阴影动效", "sec_shadow"),
+        ("08", "组件库", "sec_components"),
+        ("09", "预设样式", "sec_presets"),
     ];
-    for (i, (num, name)) in nav_items.iter().enumerate() {
+    for (i, (num, name, section)) in nav_items.iter().enumerate() {
         let active = i == 0;
-        let mut item = Container::new(&format!("nav_{}", num));
+        let mut item = Container::new(&format!("nav_{num}"));
         item.set_layout(Layout::flex_row().gap(12.0).align(Align::Center));
         let (bg, hover_bg, press_bg) = if active {
             (
@@ -313,15 +351,21 @@ fn build_sidebar() -> Container {
             .active_background(press_bg)
             .corner_radius(qingcheng::RADIUS_LG)
             .padding(Padding::symmetric(12.0, 10.0));
-        item = item.clickable();
+        // 点击 → 滚动到区块 + 高亮当前项（由应用自己实现，框架不含业务逻辑）
+        let ui_click = ui.clone();
+        let target = section.to_string();
+        item = item.clickable().on_click(move || {
+            ui_click.scroll_to_child("main", target.clone());
+            highlight_nav(&ui_click, i);
+        });
         item.add_child(Box::new(label(
-            &format!("nav_{}_n", num),
+            &format!("nav_{num}_n"),
             num,
             num_color,
             12.0,
         )));
         item.add_child(Box::new(label(
-            &format!("nav_{}_l", num),
+            &format!("nav_{num}_l"),
             name,
             name_color,
             13.0,
@@ -493,24 +537,24 @@ fn brand_dna_card(
         .padding(Padding::all(28.0));
 
     // 图标方块
-    let mut icon = icon_box(&format!("{}_icon", id), icon_bg, 48.0);
+    let mut icon = icon_box(&format!("{id}_icon"), icon_bg, 48.0);
     icon.base.style.corner_radius = qingcheng::RADIUS_XL;
     c.add_child(Box::new(icon));
 
     c.add_child(Box::new(bold_label(
-        &format!("{}_t", id),
+        &format!("{id}_t"),
         title,
         qingcheng::neutral::C900,
         20.0,
     )));
     c.add_child(Box::new(bold_label(
-        &format!("{}_tag", id),
+        &format!("{id}_tag"),
         tagline,
         tagline_color,
         14.0,
     )));
     c.add_child(Box::new(label(
-        &format!("{}_d", id),
+        &format!("{id}_d"),
         desc,
         qingcheng::neutral::C600,
         13.0,
@@ -536,20 +580,40 @@ fn build_principles() -> Container {
         .corner_radius(0.0);
 
     let principles = [
-        ("热情真诚", "色彩传递温度，交互回馈真诚", qingcheng::flame::C50, qingcheng::flame::C500),
-        ("活力向上", "层次递进清晰，信息向上生长", qingcheng::growth::C50, qingcheng::growth::C700),
-        ("清晰克制", "留白呼吸充分，层级一目了然", qingcheng::neutral::C100, qingcheng::neutral::C700),
-        ("一致可控", "Token 驱动设计，全局统一可控", qingcheng::flame::C50, qingcheng::flame::C500),
+        (
+            "热情真诚",
+            "色彩传递温度，交互回馈真诚",
+            qingcheng::flame::C50,
+            qingcheng::flame::C500,
+        ),
+        (
+            "活力向上",
+            "层次递进清晰，信息向上生长",
+            qingcheng::growth::C50,
+            qingcheng::growth::C700,
+        ),
+        (
+            "清晰克制",
+            "留白呼吸充分，层级一目了然",
+            qingcheng::neutral::C100,
+            qingcheng::neutral::C700,
+        ),
+        (
+            "一致可控",
+            "Token 驱动设计，全局统一可控",
+            qingcheng::flame::C50,
+            qingcheng::flame::C500,
+        ),
     ];
     for (i, (title, desc, icon_bg, icon_color)) in principles.iter().enumerate() {
-        let id = format!("principle_{}", i);
+        let id = format!("principle_{i}");
         let mut c = card(&id);
         c.base.size = Size::new(0.0, 160.0);
         // 图标方块
-        let mut icon = icon_box(&format!("{}_icon", id), *icon_bg, 44.0);
+        let mut icon = icon_box(&format!("{id}_icon"), *icon_bg, 44.0);
         icon.base.style.corner_radius = qingcheng::RADIUS_LG;
         // 内圆点表示图标
-        let mut dot = Container::new(&format!("{}_dot", id));
+        let mut dot = Container::new(&format!("{id}_dot"));
         dot.base.size = Size::new(16.0, 16.0);
         dot.base.style = Style::default()
             .background(*icon_color)
@@ -558,13 +622,13 @@ fn build_principles() -> Container {
         icon.add_child(Box::new(dot));
         c.add_child(Box::new(icon));
         c.add_child(Box::new(bold_label(
-            &format!("{}_t", id),
+            &format!("{id}_t"),
             title,
             qingcheng::neutral::C900,
             16.0,
         )));
         c.add_child(Box::new(label(
-            &format!("{}_d", id),
+            &format!("{id}_d"),
             desc,
             qingcheng::neutral::C500,
             13.0,
@@ -682,10 +746,34 @@ fn build_colors() -> Container {
         .corner_radius(0.0);
 
     for (id, name, hex, desc, color) in [
-        ("success", "Success", "#22C55E", "成功状态", qingcheng::semantic::SUCCESS),
-        ("warning", "Warning", "#F59E0B", "警告提示", qingcheng::semantic::WARNING),
-        ("error", "Error", "#EF4444", "错误危险", qingcheng::semantic::ERROR),
-        ("info", "Info", "#3B82F6", "信息说明", qingcheng::semantic::INFO),
+        (
+            "success",
+            "Success",
+            "#22C55E",
+            "成功状态",
+            qingcheng::semantic::SUCCESS,
+        ),
+        (
+            "warning",
+            "Warning",
+            "#F59E0B",
+            "警告提示",
+            qingcheng::semantic::WARNING,
+        ),
+        (
+            "error",
+            "Error",
+            "#EF4444",
+            "错误危险",
+            qingcheng::semantic::ERROR,
+        ),
+        (
+            "info",
+            "Info",
+            "#3B82F6",
+            "信息说明",
+            qingcheng::semantic::INFO,
+        ),
     ] {
         let mut c = Container::new(id);
         c.base.size = Size::new(0.0, 112.0);
@@ -695,25 +783,25 @@ fn build_colors() -> Container {
             .corner_radius(qingcheng::RADIUS_XL)
             .padding(Padding::all(16.0));
         c.add_child(Box::new(bold_label(
-            &format!("{}_n", id),
+            &format!("{id}_n"),
             name,
             Rgba::WHITE,
             14.0,
         )));
-        let mut bottom = Container::new(&format!("{}_b", id));
+        let mut bottom = Container::new(&format!("{id}_b"));
         bottom.set_layout(Layout::flex_col().gap(2.0).align(Align::Stretch));
         bottom.base.style = Style::default()
             .background(Rgba::TRANSPARENT)
             .padding(Padding::all(0.0))
             .corner_radius(0.0);
         bottom.add_child(Box::new(label(
-            &format!("{}_hex", id),
+            &format!("{id}_hex"),
             hex,
             Rgba::WHITE.with_alpha(0.8),
             11.0,
         )));
         bottom.add_child(Box::new(label(
-            &format!("{}_d", id),
+            &format!("{id}_d"),
             desc,
             Rgba::WHITE.with_alpha(0.8),
             11.0,
@@ -732,7 +820,7 @@ fn palette_block(
     main_hex: &str,
     colors: &[(&str, Rgba, &str, bool)],
 ) -> Container {
-    let mut block = Container::new(&format!("pal_{}", prefix));
+    let mut block = Container::new(&format!("pal_{prefix}"));
     block.set_layout(Layout::flex_col().gap(10.0).align(Align::Stretch));
     block.base.style = Style::default()
         .background(Rgba::TRANSPARENT)
@@ -740,20 +828,20 @@ fn palette_block(
         .corner_radius(0.0);
 
     // 标题行
-    let mut header = Container::new(&format!("pal_{}_h", prefix));
+    let mut header = Container::new(&format!("pal_{prefix}_h"));
     header.set_layout(row_between(0.0));
     header.base.style = Style::default()
         .background(Rgba::TRANSPARENT)
         .padding(Padding::all(0.0))
         .corner_radius(0.0);
 
-    let mut left = Container::new(&format!("pal_{}_hl", prefix));
+    let mut left = Container::new(&format!("pal_{prefix}_hl"));
     left.set_layout(Layout::flex_row().gap(8.0).align(Align::Center));
     left.base.style = Style::default()
         .background(Rgba::TRANSPARENT)
         .padding(Padding::all(0.0))
         .corner_radius(0.0);
-    let mut dot = Container::new(&format!("pal_{}_dot", prefix));
+    let mut dot = Container::new(&format!("pal_{prefix}_dot"));
     dot.base.size = Size::new(12.0, 12.0);
     dot.base.style = Style::default()
         .background(dot_color)
@@ -761,14 +849,14 @@ fn palette_block(
         .padding(Padding::all(0.0));
     left.add_child(Box::new(dot));
     left.add_child(Box::new(bold_label(
-        &format!("pal_{}_n", prefix),
+        &format!("pal_{prefix}_n"),
         name,
         qingcheng::neutral::C900,
         16.0,
     )));
     header.add_child(Box::new(left));
     header.add_child(Box::new(label(
-        &format!("pal_{}_hex", prefix),
+        &format!("pal_{prefix}_hex"),
         main_hex,
         qingcheng::neutral::C500,
         12.0,
@@ -776,7 +864,7 @@ fn palette_block(
     block.add_child(Box::new(header));
 
     // 色块行
-    let mut row = Container::new(&format!("pal_{}_row", prefix));
+    let mut row = Container::new(&format!("pal_{prefix}_row"));
     row.set_layout(Layout::flex_row().gap(8.0).align(Align::Stretch));
     row.base.size = Size::new(0.0, 80.0);
     row.base.style = Style::default()
@@ -785,7 +873,7 @@ fn palette_block(
         .corner_radius(0.0);
 
     for (cname, color, hex, is_light) in colors {
-        let sid = format!("pal_{}_{}", prefix, cname);
+        let sid = format!("pal_{prefix}_{cname}");
         let mut sw = Container::new(&sid);
         sw.base.size = Size::new(0.0, 80.0);
         sw.set_layout(col_between(0.0));
@@ -800,13 +888,13 @@ fn palette_block(
             Rgba::WHITE
         };
         sw.add_child(Box::new(bold_label(
-            &format!("{}_n", sid),
+            &format!("{sid}_n"),
             cname,
             text_color,
             11.0,
         )));
         sw.add_child(Box::new(label(
-            &format!("{}_h", sid),
+            &format!("{sid}_h"),
             hex,
             text_color.with_alpha(0.7),
             10.0,
@@ -877,6 +965,7 @@ fn build_themes() -> Container {
     s
 }
 
+#[allow(clippy::too_many_arguments)]
 fn theme_card(
     id: &str,
     title: &str,
@@ -898,7 +987,7 @@ fn theme_card(
 
     // 标题
     c.add_child(Box::new(bold_label(
-        &format!("{}_t", id),
+        &format!("{id}_t"),
         title,
         text_primary,
         14.0,
@@ -906,19 +995,19 @@ fn theme_card(
 
     // 背景层级
     c.add_child(Box::new(label(
-        &format!("{}_bl", id),
+        &format!("{id}_bl"),
         "背景层级",
         text_tertiary,
         12.0,
     )));
-    let mut layers = Container::new(&format!("{}_layers", id));
+    let mut layers = Container::new(&format!("{id}_layers"));
     layers.set_layout(Layout::flex_col().gap(6.0).align(Align::Stretch));
     layers.base.style = Style::default()
         .background(Rgba::TRANSPARENT)
         .padding(Padding::all(0.0))
         .corner_radius(0.0);
     for (lname, lhex, lbg) in bg_layers {
-        let mut layer = Container::new(&format!("{}_{}", id, lname));
+        let mut layer = Container::new(&format!("{id}_{lname}"));
         layer.set_layout(row_between(0.0));
         layer.base.style = Style::default()
             .background(*lbg)
@@ -926,13 +1015,13 @@ fn theme_card(
             .border(Border::new(1.0, border_color))
             .padding(Padding::symmetric(12.0, 8.0));
         layer.add_child(Box::new(label(
-            &format!("{}_{}_n", id, lname),
+            &format!("{id}_{lname}_n"),
             lname,
             text_primary,
             12.0,
         )));
         layer.add_child(Box::new(label(
-            &format!("{}_{}_h", id, lname),
+            &format!("{id}_{lname}_h"),
             lhex,
             text_tertiary,
             12.0,
@@ -943,12 +1032,12 @@ fn theme_card(
 
     // 文字层级
     c.add_child(Box::new(label(
-        &format!("{}_tl", id),
+        &format!("{id}_tl"),
         "文字层级",
         text_tertiary,
         12.0,
     )));
-    let mut texts = Container::new(&format!("{}_texts", id));
+    let mut texts = Container::new(&format!("{id}_texts"));
     texts.set_layout(Layout::flex_col().gap(4.0).align(Align::Stretch));
     texts.base.style = Style::default()
         .background(bg)
@@ -956,19 +1045,19 @@ fn theme_card(
         .border(Border::new(1.0, border_color))
         .padding(Padding::all(12.0));
     texts.add_child(Box::new(label(
-        &format!("{}_tp", id),
+        &format!("{id}_tp"),
         "主文字 Text Primary",
         text_primary,
         14.0,
     )));
     texts.add_child(Box::new(label(
-        &format!("{}_ts", id),
+        &format!("{id}_ts"),
         "次文字 Text Secondary",
         text_secondary,
         14.0,
     )));
     texts.add_child(Box::new(label(
-        &format!("{}_tt", id),
+        &format!("{id}_tt"),
         "弱文字 Text Tertiary",
         text_tertiary,
         14.0,
@@ -976,7 +1065,7 @@ fn theme_card(
     c.add_child(Box::new(texts));
 
     // 状态标签
-    let mut states = Container::new(&format!("{}_states", id));
+    let mut states = Container::new(&format!("{id}_states"));
     states.set_layout(Layout::flex_row().gap(8.0).align(Align::Center));
     states.base.style = Style::default()
         .background(Rgba::TRANSPARENT)
@@ -987,7 +1076,7 @@ fn theme_card(
         ("Pressed", accent.darken(0.15), Rgba::WHITE),
         ("Selected", accent.with_alpha(0.12), accent),
     ] {
-        let mut st = Container::new(&format!("{}_s_{}", id, sname));
+        let mut st = Container::new(&format!("{id}_s_{sname}"));
         st.set_layout(Layout::flex_row().align(Align::Center));
         st.base.style = Style::default()
             .background(sbg)
@@ -995,7 +1084,7 @@ fn theme_card(
             .corner_radius(qingcheng::RADIUS_SM)
             .padding(Padding::symmetric(10.0, 4.0));
         st.add_child(Box::new(label(
-            &format!("{}_s_{}_t", id, sname),
+            &format!("{id}_s_{sname}_t"),
             sname,
             sfg,
             12.0,
@@ -1038,7 +1127,7 @@ fn build_typography() -> Container {
         (48.0, "5XL · 48px"),
     ];
     for (size, label_text) in sizes {
-        let mut row = Container::new(&format!("typo_row_{}", size));
+        let mut row = Container::new(&format!("typo_row_{size}"));
         row.set_layout(row_between(0.0));
         row.base.style = Style::default()
             .background(Rgba::TRANSPARENT)
@@ -1046,13 +1135,13 @@ fn build_typography() -> Container {
             .border(Border::new(1.0, qingcheng::neutral::C200))
             .corner_radius(0.0);
         row.add_child(Box::new(label(
-            &format!("typo_l_{}", size),
+            &format!("typo_l_{size}"),
             label_text,
             qingcheng::neutral::C400,
             12.0,
         )));
         row.add_child(Box::new(label(
-            &format!("typo_s_{}", size),
+            &format!("typo_s_{size}"),
             "清诚 Ag",
             qingcheng::neutral::C900,
             *size,
@@ -1094,10 +1183,10 @@ fn build_typography() -> Container {
         ("Semibold", "600", true),
         ("Bold", "700", true),
     ] {
-        let id = format!("typo_w_{}", name);
+        let id = format!("typo_w_{name}");
         let mut c = card(&id);
         c.set_layout(Layout::flex_col().gap(8.0).align(Align::Center));
-        let mut sample = Label::new(&format!("{}_s", id), "清诚")
+        let mut sample = Label::new(&format!("{id}_s"), "清诚")
             .with_foreground(qingcheng::neutral::C900)
             .with_text_size(24.0);
         sample.base.size = Size::new(0.0, 0.0);
@@ -1106,7 +1195,7 @@ fn build_typography() -> Container {
         }
         c.add_child(Box::new(sample));
         c.add_child(Box::new(label(
-            &format!("{}_d", id),
+            &format!("{id}_d"),
             desc,
             qingcheng::neutral::C500,
             12.0,
@@ -1157,7 +1246,7 @@ fn build_spacing_radius() -> Container {
             .background(Rgba::TRANSPARENT)
             .padding(Padding::all(0.0))
             .corner_radius(0.0);
-        let mut bar = Container::new(&format!("{}_bar", id));
+        let mut bar = Container::new(&format!("{id}_bar"));
         bar.base.size = Size::new(val, 40.0);
         bar.base.style = Style::default()
             .background(color)
@@ -1165,7 +1254,7 @@ fn build_spacing_radius() -> Container {
             .padding(Padding::all(0.0));
         item.add_child(Box::new(bar));
         item.add_child(Box::new(label(
-            &format!("{}_l", id),
+            &format!("{id}_l"),
             name,
             qingcheng::neutral::C500,
             12.0,
@@ -1199,12 +1288,42 @@ fn build_spacing_radius() -> Container {
         .padding(Padding::all(0.0))
         .corner_radius(0.0);
     for (id, name, val, color) in [
-        ("r_sm", "sm 6", qingcheng::RADIUS_SM, qingcheng::neutral::C200),
-        ("r_md", "md 12", qingcheng::RADIUS_MD, qingcheng::neutral::C300),
-        ("r_lg", "lg 20", qingcheng::RADIUS_LG, qingcheng::neutral::C400),
-        ("r_xl", "xl 28", qingcheng::RADIUS_XL, qingcheng::flame::C300),
-        ("r_2xl", "2xl 36", qingcheng::RADIUS_2XL, qingcheng::growth::C300),
-        ("r_full", "full", qingcheng::RADIUS_FULL, qingcheng::flame::C500),
+        (
+            "r_sm",
+            "sm 6",
+            qingcheng::RADIUS_SM,
+            qingcheng::neutral::C200,
+        ),
+        (
+            "r_md",
+            "md 12",
+            qingcheng::RADIUS_MD,
+            qingcheng::neutral::C300,
+        ),
+        (
+            "r_lg",
+            "lg 20",
+            qingcheng::RADIUS_LG,
+            qingcheng::neutral::C400,
+        ),
+        (
+            "r_xl",
+            "xl 28",
+            qingcheng::RADIUS_XL,
+            qingcheng::flame::C300,
+        ),
+        (
+            "r_2xl",
+            "2xl 36",
+            qingcheng::RADIUS_2XL,
+            qingcheng::growth::C300,
+        ),
+        (
+            "r_full",
+            "full",
+            qingcheng::RADIUS_FULL,
+            qingcheng::flame::C500,
+        ),
     ] {
         let mut item = Container::new(id);
         item.set_layout(Layout::flex_col().gap(8.0).align(Align::Center));
@@ -1212,7 +1331,7 @@ fn build_spacing_radius() -> Container {
             .background(Rgba::TRANSPARENT)
             .padding(Padding::all(0.0))
             .corner_radius(0.0);
-        let mut sw = Container::new(&format!("{}_sw", id));
+        let mut sw = Container::new(&format!("{id}_sw"));
         sw.base.size = Size::new(64.0, 64.0);
         sw.base.style = Style::default()
             .background(color)
@@ -1220,7 +1339,7 @@ fn build_spacing_radius() -> Container {
             .padding(Padding::all(0.0));
         item.add_child(Box::new(sw));
         item.add_child(Box::new(label(
-            &format!("{}_l", id),
+            &format!("{id}_l"),
             name,
             qingcheng::neutral::C500,
             12.0,
@@ -1263,16 +1382,44 @@ fn build_shadow_motion() -> Container {
         .corner_radius(0.0);
 
     for (id, name, spec, desc, shadow, inner_bg) in [
-        ("sh_soft", "Soft", "0 2 8 · a0.08", "静态卡片轻阴影", qingcheng::shadow_soft(), qingcheng::growth::C100),
-        ("sh_float", "Float", "0 8 32 · a0.15", "浮动层悬浮阴影", qingcheng::shadow_float(), qingcheng::flame::C100),
-        ("sh_solid", "Solid", "0 4 16 · a0.2", "实体制图投影", qingcheng::shadow_solid(), qingcheng::growth::C200),
-        ("sh_glow", "Glow", "0 0 24 · a0.3", "品牌发光强调", qingcheng::shadow_glow(), qingcheng::flame::C200),
+        (
+            "sh_soft",
+            "Soft",
+            "0 2 8 · a0.08",
+            "静态卡片轻阴影",
+            qingcheng::shadow_soft(),
+            qingcheng::growth::C100,
+        ),
+        (
+            "sh_float",
+            "Float",
+            "0 8 32 · a0.15",
+            "浮动层悬浮阴影",
+            qingcheng::shadow_float(),
+            qingcheng::flame::C100,
+        ),
+        (
+            "sh_solid",
+            "Solid",
+            "0 4 16 · a0.2",
+            "实体制图投影",
+            qingcheng::shadow_solid(),
+            qingcheng::growth::C200,
+        ),
+        (
+            "sh_glow",
+            "Glow",
+            "0 0 24 · a0.3",
+            "品牌发光强调",
+            qingcheng::shadow_glow(),
+            qingcheng::flame::C200,
+        ),
     ] {
         let mut c = card(id);
         c.set_layout(Layout::flex_col().gap(10.0).align(Align::Stretch));
         c.base.style.padding = Padding::all(20.0);
         // 内部色块
-        let mut inner = Container::new(&format!("{}_inner", id));
+        let mut inner = Container::new(&format!("{id}_inner"));
         inner.base.size = Size::new(0.0, 64.0);
         inner.base.style = Style::default()
             .background(inner_bg)
@@ -1280,19 +1427,19 @@ fn build_shadow_motion() -> Container {
             .padding(Padding::all(0.0));
         c.add_child(Box::new(inner));
         c.add_child(Box::new(bold_label(
-            &format!("{}_n", id),
+            &format!("{id}_n"),
             name,
             qingcheng::neutral::C900,
             14.0,
         )));
         c.add_child(Box::new(label(
-            &format!("{}_s", id),
+            &format!("{id}_s"),
             spec,
             qingcheng::neutral::C500,
             12.0,
         )));
         c.add_child(Box::new(label(
-            &format!("{}_d", id),
+            &format!("{id}_d"),
             desc,
             qingcheng::neutral::C400,
             12.0,
@@ -1338,26 +1485,26 @@ fn build_shadow_motion() -> Container {
         let mut c = card(id);
         c.base.style.padding = Padding::all(20.0);
         c.add_child(Box::new(bold_label(
-            &format!("{}_n", id),
+            &format!("{id}_n"),
             name,
             qingcheng::neutral::C900,
             14.0,
         )));
         c.add_child(Box::new(label(
-            &format!("{}_d", id),
+            &format!("{id}_d"),
             dur,
             qingcheng::neutral::C500,
             12.0,
         )));
         // 动效轨道示意
-        let mut track = Container::new(&format!("{}_track", id));
+        let mut track = Container::new(&format!("{id}_track"));
         track.base.size = Size::new(0.0, 24.0);
         track.set_layout(Layout::flex_row().align(Align::Center));
         track.base.style = Style::default()
             .background(qingcheng::neutral::C100)
             .corner_radius(qingcheng::RADIUS_FULL)
             .padding(Padding::new(6.0, 0.0, 0.0, 0.0));
-        let mut ball = Container::new(&format!("{}_ball", id));
+        let mut ball = Container::new(&format!("{id}_ball"));
         ball.base.size = Size::new(12.0, 12.0);
         ball.base.style = Style::default()
             .background(color)
@@ -1399,37 +1546,49 @@ fn build_shadow_motion() -> Container {
         .corner_radius(0.0);
 
     for (id, name, spec, desc, color) in [
-        ("ea_default", "EASE_DEFAULT", "cubic-bezier(0.4, 0, 0.2, 1)", "标准过渡", qingcheng::growth::C700),
-        ("ea_grow", "EASE_GROW", "cubic-bezier(0.34, 1.56, 0.64, 1)", "弹性回弹", qingcheng::flame::C500),
+        (
+            "ea_default",
+            "EASE_DEFAULT",
+            "cubic-bezier(0.4, 0, 0.2, 1)",
+            "标准过渡",
+            qingcheng::growth::C700,
+        ),
+        (
+            "ea_grow",
+            "EASE_GROW",
+            "cubic-bezier(0.34, 1.56, 0.64, 1)",
+            "弹性回弹",
+            qingcheng::flame::C500,
+        ),
     ] {
         let mut c = card(id);
         c.base.style.padding = Padding::all(20.0);
         c.add_child(Box::new(bold_label(
-            &format!("{}_n", id),
+            &format!("{id}_n"),
             name,
             qingcheng::neutral::C900,
             14.0,
         )));
         c.add_child(Box::new(label(
-            &format!("{}_s", id),
+            &format!("{id}_s"),
             spec,
             qingcheng::neutral::C500,
             12.0,
         )));
         c.add_child(Box::new(label(
-            &format!("{}_d", id),
+            &format!("{id}_d"),
             desc,
             qingcheng::neutral::C400,
             12.0,
         )));
-        let mut track = Container::new(&format!("{}_track", id));
+        let mut track = Container::new(&format!("{id}_track"));
         track.base.size = Size::new(0.0, 24.0);
         track.set_layout(Layout::flex_row().align(Align::Center));
         track.base.style = Style::default()
             .background(qingcheng::neutral::C100)
             .corner_radius(qingcheng::RADIUS_FULL)
             .padding(Padding::new(6.0, 0.0, 0.0, 0.0));
-        let mut ball = Container::new(&format!("{}_ball", id));
+        let mut ball = Container::new(&format!("{id}_ball"));
         ball.base.size = Size::new(12.0, 12.0);
         ball.base.style = Style::default()
             .background(color)
@@ -1468,8 +1627,7 @@ fn build_components() -> Container {
         ("cb_danger", "危险按钮", presets::danger()),
     ] {
         let id_str = id.to_string();
-        let mut btn = Button::new(id, text)
-            .on_click(move || println!("[Button] {} clicked", id_str));
+        let mut btn = Button::new(id, text).on_click(move || println!("[Button] {id_str} clicked"));
         btn.base.style = style;
         btn.base.size = Size::new(100.0, 38.0);
         btn_row.add_child(Box::new(btn));
@@ -1486,12 +1644,11 @@ fn build_components() -> Container {
         .background(Rgba::TRANSPARENT)
         .padding(Padding::all(0.0))
         .corner_radius(0.0);
-    let input1 = Input::new("comp_in1", "请输入内容")
-        .on_change(|v| println!("Input: {}", v));
+    let input1 = Input::new("comp_in1", "请输入内容").on_change(|v| println!("Input: {v}"));
     input_row.add_child(Box::new(input1));
     let input2 = Input::new("comp_in2", "请输入内容")
         .with_value("清诚设计")
-        .on_change(|v| println!("Input2: {}", v));
+        .on_change(|v| println!("Input2: {v}"));
     input_row.add_child(Box::new(input2));
     input_card.add_child(Box::new(input_row));
     s.add_child(Box::new(input_card));
@@ -1525,12 +1682,10 @@ fn build_components() -> Container {
         .background(Rgba::TRANSPARENT)
         .padding(Padding::all(0.0))
         .corner_radius(0.0);
-    let mut b1 = Button::new("comp_card_b1", "操作")
-        .on_click(|| println!("card action"));
+    let mut b1 = Button::new("comp_card_b1", "操作").on_click(|| println!("card action"));
     b1.base.style = presets::qingcheng_flame();
     b1.base.size = Size::new(72.0, 34.0);
-    let mut b2 = Button::new("comp_card_b2", "取消")
-        .on_click(|| println!("card cancel"));
+    let mut b2 = Button::new("comp_card_b2", "取消").on_click(|| println!("card cancel"));
     b2.base.style = presets::qingcheng_ghost();
     b2.base.size = Size::new(72.0, 34.0);
     btns.add_child(Box::new(b1));
@@ -1555,9 +1710,7 @@ fn build_components() -> Container {
         ("cb_b4", "错误", BadgeVariant::Error),
         ("cb_b5", "信息", BadgeVariant::Info),
     ] {
-        badge_row.add_child(Box::new(
-            Badge::new(id, text).with_variant(variant),
-        ));
+        badge_row.add_child(Box::new(Badge::new(id, text).with_variant(variant)));
     }
     badge_card.add_child(Box::new(badge_row));
     s.add_child(Box::new(badge_card));
@@ -1594,9 +1747,24 @@ fn build_components() -> Container {
         .with_type(TabsType::Line)
         .with_active(0);
     line_tabs.base.size = Size::new(0.0, 100.0);
-    line_tabs.add_child(Box::new(label("tl1_c", "概览内容区", qingcheng::neutral::C600, 13.0)));
-    line_tabs.add_child(Box::new(label("tl2_c", "组件内容区", qingcheng::neutral::C600, 13.0)));
-    line_tabs.add_child(Box::new(label("tl3_c", "预设内容区", qingcheng::neutral::C600, 13.0)));
+    line_tabs.add_child(Box::new(label(
+        "tl1_c",
+        "概览内容区",
+        qingcheng::neutral::C600,
+        13.0,
+    )));
+    line_tabs.add_child(Box::new(label(
+        "tl2_c",
+        "组件内容区",
+        qingcheng::neutral::C600,
+        13.0,
+    )));
+    line_tabs.add_child(Box::new(label(
+        "tl3_c",
+        "预设内容区",
+        qingcheng::neutral::C600,
+        13.0,
+    )));
     line_col.add_child(Box::new(line_tabs));
     tabs_row.add_child(Box::new(line_col));
 
@@ -1622,9 +1790,24 @@ fn build_components() -> Container {
         .with_type(TabsType::Card)
         .with_active(0);
     card_tabs.base.size = Size::new(0.0, 100.0);
-    card_tabs.add_child(Box::new(label("tc1_c", "概览内容区", qingcheng::neutral::C600, 13.0)));
-    card_tabs.add_child(Box::new(label("tc2_c", "组件内容区", qingcheng::neutral::C600, 13.0)));
-    card_tabs.add_child(Box::new(label("tc3_c", "预设内容区", qingcheng::neutral::C600, 13.0)));
+    card_tabs.add_child(Box::new(label(
+        "tc1_c",
+        "概览内容区",
+        qingcheng::neutral::C600,
+        13.0,
+    )));
+    card_tabs.add_child(Box::new(label(
+        "tc2_c",
+        "组件内容区",
+        qingcheng::neutral::C600,
+        13.0,
+    )));
+    card_tabs.add_child(Box::new(label(
+        "tc3_c",
+        "预设内容区",
+        qingcheng::neutral::C600,
+        13.0,
+    )));
     card_col.add_child(Box::new(card_tabs));
     tabs_row.add_child(Box::new(card_col));
 
@@ -1650,9 +1833,24 @@ fn build_components() -> Container {
         .with_type(TabsType::Pill)
         .with_active(0);
     pill_tabs.base.size = Size::new(0.0, 100.0);
-    pill_tabs.add_child(Box::new(label("tp1_c", "概览内容区", qingcheng::neutral::C600, 13.0)));
-    pill_tabs.add_child(Box::new(label("tp2_c", "组件内容区", qingcheng::neutral::C600, 13.0)));
-    pill_tabs.add_child(Box::new(label("tp3_c", "预设内容区", qingcheng::neutral::C600, 13.0)));
+    pill_tabs.add_child(Box::new(label(
+        "tp1_c",
+        "概览内容区",
+        qingcheng::neutral::C600,
+        13.0,
+    )));
+    pill_tabs.add_child(Box::new(label(
+        "tp2_c",
+        "组件内容区",
+        qingcheng::neutral::C600,
+        13.0,
+    )));
+    pill_tabs.add_child(Box::new(label(
+        "tp3_c",
+        "预设内容区",
+        qingcheng::neutral::C600,
+        13.0,
+    )));
     pill_col.add_child(Box::new(pill_tabs));
     tabs_row.add_child(Box::new(pill_col));
 
@@ -1773,7 +1971,9 @@ fn build_components() -> Container {
         qingcheng::neutral::C400,
         12.0,
     )));
-    cb_col.add_child(Box::new(Checkbox::new("form_cb1", "已选中选项").checked(true)));
+    cb_col.add_child(Box::new(
+        Checkbox::new("form_cb1", "已选中选项").checked(true),
+    ));
     cb_col.add_child(Box::new(Checkbox::new("form_cb2", "未选中选项")));
     form_row.add_child(Box::new(cb_col));
 
@@ -1794,7 +1994,7 @@ fn build_components() -> Container {
         .range(0.0, 100.0)
         .step(1.0)
         .value(50.0)
-        .on_change(|v| println!("Slider: {:.0}", v));
+        .on_change(|v| println!("Slider: {v:.0}"));
     sl_col.add_child(Box::new(slider));
     let mut sl_range = Container::new("form_sl_range");
     sl_range.set_layout(row_between(0.0));
@@ -1802,9 +2002,24 @@ fn build_components() -> Container {
         .background(Rgba::TRANSPARENT)
         .padding(Padding::all(0.0))
         .corner_radius(0.0);
-    sl_range.add_child(Box::new(label("sl_r1", "0", qingcheng::neutral::C400, 11.0)));
-    sl_range.add_child(Box::new(label("sl_r2", "50", qingcheng::neutral::C400, 11.0)));
-    sl_range.add_child(Box::new(label("sl_r3", "100", qingcheng::neutral::C400, 11.0)));
+    sl_range.add_child(Box::new(label(
+        "sl_r1",
+        "0",
+        qingcheng::neutral::C400,
+        11.0,
+    )));
+    sl_range.add_child(Box::new(label(
+        "sl_r2",
+        "50",
+        qingcheng::neutral::C400,
+        11.0,
+    )));
+    sl_range.add_child(Box::new(label(
+        "sl_r3",
+        "100",
+        qingcheng::neutral::C400,
+        11.0,
+    )));
     sl_col.add_child(Box::new(sl_range));
     form_row.add_child(Box::new(sl_col));
 
@@ -1828,7 +2043,7 @@ fn build_components() -> Container {
             SelectOption::new("opt3", "生长主题"),
         ])
         .with_selected(0)
-        .on_change(|v| println!("Select: {}", v));
+        .on_change(|v| println!("Select: {v}"));
     sel_col.add_child(Box::new(select));
     form_row.add_child(Box::new(sel_col));
 
@@ -1907,7 +2122,7 @@ fn preset_row(id: &str, name: &str, name_color: Rgba, code: &str, effect: Contai
         .shadow(qingcheng::shadow_soft());
 
     // 左侧代码面板 —— 占 42% 宽度
-    let mut code_panel = Container::new(&format!("{}_code", id));
+    let mut code_panel = Container::new(&format!("{id}_code"));
     code_panel.base.size = Size::new(0.42, 160.0);
     code_panel.set_layout(Layout::flex_col().gap(10.0).align(Align::Stretch));
     code_panel.base.style = Style::default()
@@ -1915,12 +2130,12 @@ fn preset_row(id: &str, name: &str, name_color: Rgba, code: &str, effect: Contai
         .corner_radius(0.0)
         .padding(Padding::all(20.0));
     code_panel.add_child(Box::new(bold_label(
-        &format!("{}_n", id),
+        &format!("{id}_n"),
         name,
         name_color,
         12.0,
     )));
-    let mut code_label = Label::new(&format!("{}_c", id), code)
+    let mut code_label = Label::new(&format!("{id}_c"), code)
         .with_foreground(qingcheng::neutral::C300)
         .with_text_size(11.0)
         .with_line_height(1.6);
@@ -1929,7 +2144,7 @@ fn preset_row(id: &str, name: &str, name_color: Rgba, code: &str, effect: Contai
     row.add_child(Box::new(code_panel));
 
     // 右侧效果面板 —— 占 58% 宽度
-    let mut effect_panel = Container::new(&format!("{}_effect", id));
+    let mut effect_panel = Container::new(&format!("{id}_effect"));
     effect_panel.base.size = Size::new(0.58, 120.0);
     effect_panel.set_layout(Layout::flex_row().align(Align::Center));
     effect_panel.base.style = Style::default()
@@ -1939,7 +2154,7 @@ fn preset_row(id: &str, name: &str, name_color: Rgba, code: &str, effect: Contai
     effect_panel.add_child(Box::new(effect));
     row.add_child(Box::new(effect_panel));
 
-    let mut wrapper = Container::new(&format!("{}_wrap", id));
+    let mut wrapper = Container::new(&format!("{id}_wrap"));
     wrapper.set_layout(Layout::flex_col().gap(0.0).align(Align::Stretch));
     wrapper.base.style = Style::default()
         .background(Rgba::TRANSPARENT)
@@ -1953,7 +2168,7 @@ fn preset_effect_button(id: &str, text: &str, style: Style) -> Container {
     let mut btn = Button::new(id, text);
     btn.base.style = style;
     btn.base.size = Size::new(96.0, 38.0);
-    let mut c = Container::new(&format!("{}_wrap", id));
+    let mut c = Container::new(&format!("{id}_wrap"));
     c.set_layout(Layout::flex_row().align(Align::Center));
     c.base.style = Style::default()
         .background(Rgba::TRANSPARENT)
@@ -1974,18 +2189,18 @@ fn preset_effect_card(id: &str) -> Container {
         .padding(Padding::all(20.0));
     inner.base.size = Size::new(200.0, 80.0);
     inner.add_child(Box::new(bold_label(
-        &format!("{}_t", id),
+        &format!("{id}_t"),
         "卡片标题",
         qingcheng::neutral::C900,
         14.0,
     )));
     inner.add_child(Box::new(label(
-        &format!("{}_d", id),
+        &format!("{id}_d"),
         "卡片内容示例文本",
         qingcheng::neutral::C500,
         12.0,
     )));
-    let mut c = Container::new(&format!("{}_wrap", id));
+    let mut c = Container::new(&format!("{id}_wrap"));
     c.set_layout(Layout::flex_row().align(Align::Center));
     c.base.style = Style::default()
         .background(Rgba::TRANSPARENT)
@@ -1998,7 +2213,7 @@ fn preset_effect_card(id: &str) -> Container {
 fn preset_effect_input(id: &str) -> Container {
     let mut input = Input::new(id, "请输入内容");
     input.base.size = Size::new(200.0, 36.0);
-    let mut c = Container::new(&format!("{}_wrap", id));
+    let mut c = Container::new(&format!("{id}_wrap"));
     c.set_layout(Layout::flex_row().align(Align::Center));
     c.base.style = Style::default()
         .background(Rgba::TRANSPARENT)

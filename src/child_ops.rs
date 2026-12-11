@@ -29,10 +29,7 @@ pub enum ChildRequest {
         child: Box<dyn Component>,
     },
     /// 从指定容器移除子组件
-    Remove {
-        parent_id: String,
-        child_id: String,
-    },
+    Remove { parent_id: String, child_id: String },
 }
 
 thread_local! {
@@ -44,7 +41,8 @@ thread_local! {
 /// 在事件回调中调用，框架在下一帧 `update_frame` 中处理。
 pub fn request_add_child(parent_id: String, child: Box<dyn Component>) {
     CHILD_REQUESTS.with(|reqs| {
-        reqs.borrow_mut().push(ChildRequest::Add { parent_id, child });
+        reqs.borrow_mut()
+            .push(ChildRequest::Add { parent_id, child });
     });
 }
 
@@ -60,9 +58,7 @@ pub fn request_remove_child(parent_id: String, child_id: String) {
 
 /// 处理所有待处理的子组件增删请求（由框架 `update_frame` 调用）
 /// 处理线程局部的子组件增删请求。返回是否有实际变更（用于焦点序重建）。
-pub(crate) fn process_child_requests(
-    tree: &mut crate::framework::ComponentTree,
-) -> bool {
+pub(crate) fn process_child_requests(tree: &mut crate::framework::ComponentTree) -> bool {
     let mut changed = false;
     CHILD_REQUESTS.with(|reqs| {
         let requests = reqs.borrow_mut().drain(..).collect::<Vec<_>>();
@@ -78,20 +74,29 @@ pub(crate) fn process_child_requests(
                         parent.on_children_changed();
                     }
                 }
-                ChildRequest::Remove { parent_id, child_id } => {
+                ChildRequest::Remove {
+                    parent_id,
+                    child_id,
+                } => {
                     if let Some(parent) = tree.find_component_mut(&parent_id) {
-                    if let Some(children) = parent.children_mut() {
-                        let before = children.len();
-                        children.retain(|c| c.id() != child_id.as_str());
-                        if children.len() != before {
-                            changed = true;
-                            parent.on_children_changed();
+                        if let Some(children) = parent.children_mut() {
+                            let before = children.len();
+                            children.retain(|c| c.id() != child_id.as_str());
+                            if children.len() != before {
+                                changed = true;
+                                parent.on_children_changed();
+                            }
                         }
-                    }
                     }
                 }
             }
         }
     });
+    if changed {
+        // 只通知直接父容器不够：外层 ScrollContainer 的内容高度/滚动范围
+        // 也必须刷新，否则动态加的行滚不到。递归重排一次整棵树。
+        tree.refresh_layout();
+        tree.rebuild_focus_order();
+    }
     changed
 }

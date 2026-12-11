@@ -110,6 +110,11 @@ impl Button {
     pub fn with_rect(mut self, x: f32, y: f32, w: f32, h: f32) -> Self {
         self.base.rect = Rect::new(x, y, w, h);
         self.base.relative_rect = Rect::new(x, y, w, h);
+        // 必须同步 size：flex 布局读 size_hint（优先 base.size），只写 rect
+        // 会让 with_rect 的宽高在默认布局里被静默忽略。
+        if w > 0.0 || h > 0.0 {
+            self.base.size = crate::framework::Size::new(w, h);
+        }
         self
     }
 
@@ -223,16 +228,38 @@ impl_component_base!(Button {
         crate::framework::Size::new(120.0, 40.0)
     }
 
-    fn update(&mut self, dt: f32, events: &[Event]) -> Vec<Action> {
-        if self.disabled {
-            return Vec::new();
-        }
+    fn is_focusable(&self) -> bool {
+        !self.disabled
+    }
 
+    fn set_focused(&mut self, focused: bool) {
+        self.focused = focused;
+        self.focus_anim.set_target(if focused { 1.0 } else { 0.0 });
+        if !focused {
+            self.pressed = false;
+            self.press_anim.set_target(0.0);
+        }
+    }
+
+    fn update(&mut self, dt: f32, events: &[Event]) -> Vec<Action> {
+        // 动画必须无条件推进：若在按下动画进行中被禁用，提前 return 会把状态
+        // 永久冻结在按下/高亮态。
         self.base.update_animations(dt);
         self.hover_anim.update(dt);
         self.press_anim.update(dt);
         self.focus_anim.update(dt);
         self.update_ripples(dt);
+
+        if self.disabled {
+            // 仍需响应释放兜底，避免禁用前遗留按下态
+            for event in events {
+                if matches!(event, Event::PointerRelease) {
+                    self.pressed = false;
+                    self.press_anim.set_target(0.0);
+                }
+            }
+            return Vec::new();
+        }
 
         let mut actions = Vec::new();
         let rect = self.base.rect;
@@ -287,6 +314,11 @@ impl_component_base!(Button {
                         });
                         self.press_anim.set_target(0.0);
                     }
+                }
+                Event::PointerRelease => {
+                    // 鼠标在组件外/窗口外松开时收不到 MouseUp，靠广播兜底复位
+                    self.pressed = false;
+                    self.press_anim.set_target(0.0);
                 }
                 _ => {}
             }
@@ -374,16 +406,20 @@ impl_component_base!(Button {
             [bg.r, bg.g, bg.b, bg.a * alpha],
         );
 
-        // 涟漪效果
-        for ripple in &self.ripples {
-            if ripple.opacity > 0.01 {
-                renderer.draw_circle(
-                    ripple.x,
-                    ripple.y,
-                    ripple.radius,
-                    [1.0, 1.0, 1.0, ripple.opacity * alpha],
-                );
+        // 涟漪效果（裁剪到按钮范围内，避免扩散到相邻控件）
+        if self.ripples.iter().any(|r| r.opacity > 0.01) {
+            renderer.push_clip(rect.x, rect.y, rect.w, rect.h);
+            for ripple in &self.ripples {
+                if ripple.opacity > 0.01 {
+                    renderer.draw_circle(
+                        ripple.x,
+                        ripple.y,
+                        ripple.radius,
+                        [1.0, 1.0, 1.0, ripple.opacity * alpha],
+                    );
+                }
             }
+            renderer.pop_clip();
         }
 
         // 顶部高光
@@ -563,12 +599,20 @@ mod tests {
         let mut btn = make_button("btn1");
         btn.base.rect = Rect::new(0.0, 0.0, 120.0, 40.0);
 
-        let events = vec![Event::MouseDown { x: 60.0, y: 20.0, button: MouseButton::Left }];
+        let events = vec![Event::MouseDown {
+            x: 60.0,
+            y: 20.0,
+            button: MouseButton::Left,
+        }];
         let actions = btn.update(0.0, &events);
         assert!(btn.pressed);
         assert!(actions.is_empty());
 
-        let events = vec![Event::MouseUp { x: 60.0, y: 20.0, button: MouseButton::Left }];
+        let events = vec![Event::MouseUp {
+            x: 60.0,
+            y: 20.0,
+            button: MouseButton::Left,
+        }];
         let actions = btn.update(0.0, &events);
         assert!(!btn.pressed);
         assert_eq!(actions.len(), 1);
@@ -580,10 +624,18 @@ mod tests {
         let mut btn = make_button("btn1");
         btn.base.rect = Rect::new(0.0, 0.0, 120.0, 40.0);
 
-        let events = vec![Event::MouseDown { x: 60.0, y: 20.0, button: MouseButton::Left }];
+        let events = vec![Event::MouseDown {
+            x: 60.0,
+            y: 20.0,
+            button: MouseButton::Left,
+        }];
         btn.update(0.0, &events);
 
-        let events = vec![Event::MouseUp { x: 200.0, y: 200.0, button: MouseButton::Left }];
+        let events = vec![Event::MouseUp {
+            x: 200.0,
+            y: 200.0,
+            button: MouseButton::Left,
+        }];
         let actions = btn.update(0.0, &events);
         assert!(!btn.pressed);
         assert!(actions.is_empty());
@@ -596,11 +648,21 @@ mod tests {
 
         let called = Rc::new(Cell::new(false));
         let called_clone = Rc::clone(&called);
-        btn.on_click = Some(Box::new(move || { called_clone.set(true); }));
+        btn.on_click = Some(Box::new(move || {
+            called_clone.set(true);
+        }));
 
         let events = vec![
-            Event::MouseDown { x: 60.0, y: 20.0, button: MouseButton::Left },
-            Event::MouseUp { x: 60.0, y: 20.0, button: MouseButton::Left },
+            Event::MouseDown {
+                x: 60.0,
+                y: 20.0,
+                button: MouseButton::Left,
+            },
+            Event::MouseUp {
+                x: 60.0,
+                y: 20.0,
+                button: MouseButton::Left,
+            },
         ];
         btn.update(0.0, &events);
         assert!(called.get());
@@ -615,9 +677,14 @@ mod tests {
 
         let called = Rc::new(Cell::new(false));
         let called_clone = Rc::clone(&called);
-        btn.on_click = Some(Box::new(move || { called_clone.set(true); }));
+        btn.on_click = Some(Box::new(move || {
+            called_clone.set(true);
+        }));
 
-        let events = vec![Event::KeyDown { key: Key::Enter, modifiers: Modifiers::default() }];
+        let events = vec![Event::KeyDown {
+            key: Key::Enter,
+            modifiers: Modifiers::default(),
+        }];
         let actions = btn.update(0.0, &events);
         assert!(called.get());
         assert_eq!(actions.len(), 1);
@@ -626,8 +693,13 @@ mod tests {
         // Space 同样触发
         let called2 = Rc::new(Cell::new(false));
         let called2_clone = Rc::clone(&called2);
-        btn.on_click = Some(Box::new(move || { called2_clone.set(true); }));
-        let events = vec![Event::KeyDown { key: Key::Space, modifiers: Modifiers::default() }];
+        btn.on_click = Some(Box::new(move || {
+            called2_clone.set(true);
+        }));
+        let events = vec![Event::KeyDown {
+            key: Key::Space,
+            modifiers: Modifiers::default(),
+        }];
         let actions = btn.update(0.0, &events);
         assert!(called2.get());
         assert_eq!(actions.len(), 1);
@@ -640,8 +712,16 @@ mod tests {
         btn.disabled = true;
 
         let events = vec![
-            Event::MouseDown { x: 60.0, y: 20.0, button: MouseButton::Left },
-            Event::MouseUp { x: 60.0, y: 20.0, button: MouseButton::Left },
+            Event::MouseDown {
+                x: 60.0,
+                y: 20.0,
+                button: MouseButton::Left,
+            },
+            Event::MouseUp {
+                x: 60.0,
+                y: 20.0,
+                button: MouseButton::Left,
+            },
         ];
         let actions = btn.update(0.0, &events);
         assert!(actions.is_empty());

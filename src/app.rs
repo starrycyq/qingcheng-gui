@@ -34,7 +34,7 @@ use crate::framework::{
     Action, Component, ComponentTree, Event, Key, Modifiers, MouseButton, Rect, qingcheng,
 };
 use crate::renderer::Renderer;
-use crate::ui::widgets::{Container, DialogManager, ToastManager, ToastType};
+use crate::ui::widgets::{Container, Dialog, DialogManager, ToastManager, ToastType};
 
 // ==================== 窗口配置 ====================
 
@@ -53,6 +53,8 @@ pub struct WindowConfig {
     pub font_path: Option<String>,
     /// 是否可调整大小
     pub resizable: bool,
+    /// 是否在窗口标题中显示 FPS/渲染耗时（开发诊断用，默认关闭）
+    pub show_fps_in_title: bool,
     /// 当前主题模式
     pub theme: crate::framework::qingcheng::Theme,
 }
@@ -66,6 +68,7 @@ impl Default for WindowConfig {
             background: crate::framework::qingcheng::dark::BG_PRIMARY.to_array(),
             font_path: None,
             resizable: true,
+            show_fps_in_title: false,
             theme: crate::framework::qingcheng::Theme::Light,
         }
     }
@@ -92,20 +95,34 @@ pub struct App {
     config: WindowConfig,
     /// 次窗口配置（None = 单窗口）
     secondary: Option<(WindowConfig, SecondaryBuilder)>,
+    /// 运行时句柄（run 前可取，供回调/后台线程驱动组件树）
+    handle: crate::app_handle::AppHandle,
 }
 
 impl App {
     /// 创建新的应用程序
     pub fn new(title: &str, width: u32, height: u32) -> Self {
+        let config = WindowConfig {
+            title: title.to_string(),
+            width,
+            height,
+            ..Default::default()
+        };
+        let toast_request: Arc<Mutex<Option<(String, ToastType)>>> = Arc::new(Mutex::new(None));
+        let handle = crate::app_handle::AppHandle::new(config.theme, toast_request);
         Self {
-            config: WindowConfig {
-                title: title.to_string(),
-                width,
-                height,
-                ..Default::default()
-            },
+            config,
             secondary: None,
+            handle,
         }
+    }
+
+    /// 取一份运行时句柄（可克隆、可跨线程）。
+    ///
+    /// 必须在 `run` 之前调用：`run` 会消费 `App`。
+    /// 句柄方法只排队改动，框架在下一帧统一应用。
+    pub fn handle(&self) -> crate::app_handle::AppHandle {
+        self.handle.clone()
     }
 
     /// 注册次窗口（详情面板/工具箱等）。builder 与主窗口 run 闭包签名一致。
@@ -114,7 +131,12 @@ impl App {
         title: &str,
         width: u32,
         height: u32,
-        build_ui: impl FnOnce(&mut Container, &mut ToastManager, &mut DialogManager, &Arc<Mutex<Option<(String, ToastType)>>>) + 'static,
+        build_ui: impl FnOnce(
+            &mut Container,
+            &mut ToastManager,
+            &mut DialogManager,
+            &Arc<Mutex<Option<(String, ToastType)>>>,
+        ) + 'static,
     ) -> Self {
         self.secondary = Some((
             WindowConfig {
@@ -147,32 +169,64 @@ impl App {
         self
     }
 
+    /// 在窗口标题栏显示 FPS / 渲染耗时（默认关闭，避免覆盖应用的标题）
+    pub fn show_fps(mut self, show: bool) -> Self {
+        self.config.show_fps_in_title = show;
+        self
+    }
+
     /// 运行应用
     ///
     /// `build_ui` 接收根容器和 toast/dialog 管理器，用于构建界面
     pub fn run(
         self,
-        build_ui: impl FnOnce(&mut Container, &mut ToastManager, &mut DialogManager, &Arc<Mutex<Option<(String, ToastType)>>>) + 'static,
+        build_ui: impl FnOnce(
+            &mut Container,
+            &mut ToastManager,
+            &mut DialogManager,
+            &Arc<Mutex<Option<(String, ToastType)>>>,
+        ) + 'static,
     ) {
         // 初始化日志
         let _ = env_logger::try_init();
 
-        let event_loop = EventLoop::new().expect("无法创建事件循环");
+        let event_loop: EventLoop<UserEvent> = EventLoop::with_user_event()
+            .build()
+            .expect("无法创建事件循环");
         event_loop.set_control_flow(ControlFlow::Wait);
 
-        let mut state = AppState::new(self.config, self.secondary, build_ui);
+        // 把唤醒器交给句柄：后台线程改完 UI 后能立即触发重绘
+        self.handle.attach_proxy(event_loop.create_proxy());
+
+        let mut state = AppState::new(self.config, self.secondary, self.handle, build_ui);
         event_loop.run_app(&mut state).expect("事件循环异常退出");
     }
 }
 
 // ==================== 内部运行时状态 ====================
 
+/// 用户事件：目前只有“唤醒重绘”
+#[derive(Debug, Clone, Copy)]
+pub enum UserEvent {
+    Wake,
+}
+
 type UiBuilder = Box<
-    dyn FnOnce(&mut Container, &mut ToastManager, &mut DialogManager, &Arc<Mutex<Option<(String, ToastType)>>>) + 'static,
+    dyn FnOnce(
+            &mut Container,
+            &mut ToastManager,
+            &mut DialogManager,
+            &Arc<Mutex<Option<(String, ToastType)>>>,
+        ) + 'static,
 >;
 
 type SecondaryBuilder = Box<
-    dyn FnOnce(&mut Container, &mut ToastManager, &mut DialogManager, &Arc<Mutex<Option<(String, ToastType)>>>) + 'static,
+    dyn FnOnce(
+            &mut Container,
+            &mut ToastManager,
+            &mut DialogManager,
+            &Arc<Mutex<Option<(String, ToastType)>>>,
+        ) + 'static,
 >;
 
 /// 次窗口（独立 GL 资源，按 window_id 路由事件）
@@ -212,6 +266,8 @@ impl SecondaryWindow {
 struct AppState {
     config: WindowConfig,
     build_ui: Option<UiBuilder>,
+    /// 运行时句柄（与业务代码持有的是同一个 Arc）
+    handle: crate::app_handle::AppHandle,
 
     // 主窗口 GL 资源
     window: Option<Window>,
@@ -257,14 +313,13 @@ struct AppState {
     // 缩放因子
     scale_factor: f32,
 
+    // IME 候选窗跟随光标：是否已启用 + 上次设置的区域（避免每帧重复调系统 API）
+    ime_allowed: bool,
+    last_ime_caret: Option<(i32, i32, i32)>,
+
     // 当前主题
     #[allow(dead_code)]
     current_theme: crate::framework::qingcheng::Theme,
-
-    // 侧边栏滚动监听：当前高亮的导航项索引
-    active_nav: usize,
-    /// 滚动位置已变化，需要重新计算 scroll-spy
-    scroll_dirty: bool,
 }
 
 /// 从事件回调中触发 toast 提示
@@ -299,12 +354,21 @@ impl AppState {
     fn new(
         config: WindowConfig,
         secondary: Option<(WindowConfig, SecondaryBuilder)>,
-        build_ui: impl FnOnce(&mut Container, &mut ToastManager, &mut DialogManager, &Arc<Mutex<Option<(String, ToastType)>>>) + 'static,
+        handle: crate::app_handle::AppHandle,
+        build_ui: impl FnOnce(
+            &mut Container,
+            &mut ToastManager,
+            &mut DialogManager,
+            &Arc<Mutex<Option<(String, ToastType)>>>,
+        ) + 'static,
     ) -> Self {
         let theme = config.theme;
+        // toast 通道与句柄共用同一个 Arc，回调里不管是走句柄还是走第 4 个参数都能生效
+        let toast_request = handle.toast_request();
         Self {
             config,
             build_ui: Some(Box::new(build_ui)),
+            handle,
             secondary: None,
             pending_secondary: secondary,
             main_window_id: None,
@@ -315,7 +379,7 @@ impl AppState {
             component_tree: ComponentTree::new(),
             toast_manager: ToastManager::new(),
             dialog_manager: DialogManager::new(),
-            toast_request: Arc::new(Mutex::new(None)),
+            toast_request,
             mouse_x: 0.0,
             mouse_y: 0.0,
             mouse_left_down: false,
@@ -332,9 +396,9 @@ impl AppState {
             render_time_ms: 0.0,
             render_time_max_ms: 0.0,
             scale_factor: 1.0,
+            ime_allowed: false,
+            last_ime_caret: None,
             current_theme: theme,
-            active_nav: 0,
-            scroll_dirty: true,
         }
     }
 
@@ -447,7 +511,12 @@ impl AppState {
         root.base.style.background = qingcheng::neutral::C50;
 
         if let Some(build) = self.build_ui.take() {
-            build(&mut root, &mut self.toast_manager, &mut self.dialog_manager, &self.toast_request);
+            build(
+                &mut root,
+                &mut self.toast_manager,
+                &mut self.dialog_manager,
+                &self.toast_request,
+            );
         }
 
         self.component_tree.set_root(Box::new(root));
@@ -483,23 +552,27 @@ impl AppState {
             self.gl_context.as_ref(),
             self.window.as_ref(),
         ) else {
-            panic!("render_frame called before GL initialization — \
+            panic!(
+                "render_frame called before GL initialization — \
                     renderer={:?}, surface={:?}, context={:?}, window={:?}. \
                     This is a bug: init_gl must complete before the event loop runs.",
-                    self.renderer.is_some(), self.gl_surface.is_some(),
-                    self.gl_context.is_some(), self.window.is_some());
-        };
-            let physical_size = window.inner_size();
-            let logical_width = physical_size.width as f32 / self.scale_factor;
-            let logical_height = physical_size.height as f32 / self.scale_factor;
-
-            renderer.begin_frame(
-                physical_size.width as f32,
-                physical_size.height as f32,
-                logical_width,
-                logical_height,
-                self.config.background,
+                self.renderer.is_some(),
+                self.gl_surface.is_some(),
+                self.gl_context.is_some(),
+                self.window.is_some()
             );
+        };
+        let physical_size = window.inner_size();
+        let logical_width = physical_size.width as f32 / self.scale_factor;
+        let logical_height = physical_size.height as f32 / self.scale_factor;
+
+        renderer.begin_frame(
+            physical_size.width as f32,
+            physical_size.height as f32,
+            logical_width,
+            logical_height,
+            self.config.background,
+        );
 
         let render_start = std::time::Instant::now();
 
@@ -524,18 +597,31 @@ impl AppState {
             self.render_time_max_ms = render_ms;
         }
 
-            // 每 30 帧更新一次标题（避免频繁更新标题栏导致闪烁）
-            self.frame_count += 1;
-            if self.frame_count.is_multiple_of(30) {
-                let stats = renderer.stats();
-                let title = format!(
-                    "{} | FPS: {:.0} | render: {:.2}ms (max {:.2})",
-                    self.config.title, stats.fps, self.render_time_ms, self.render_time_max_ms
-                );
-                window.set_title(&title);
-            }
+        // 每 30 帧更新一次标题（仅开发诊断开启时；默认不篡改应用标题）
+        self.frame_count += 1;
+        if self.config.show_fps_in_title && self.frame_count.is_multiple_of(30) {
+            let stats = renderer.stats();
+            let title = format!(
+                "{} | FPS: {:.0} | render: {:.2}ms (max {:.2})",
+                self.config.title, stats.fps, self.render_time_ms, self.render_time_max_ms
+            );
+            window.set_title(&title);
+        }
 
-            let _ = surface.swap_buffers(context);
+        // 调试：环境变量 QINGCHENG_DUMP=<png 路径> 时把指定帧的帧缓冲导出为 PNG。
+        // 用于无显示/远程环境验证真实渲染结果（QINGCHENG_DUMP_FRAME 指定帧号，默认第 2 帧）。
+        if self.frame_count
+            == std::env::var("QINGCHENG_DUMP_FRAME")
+                .ok()
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(2)
+        {
+            if let Ok(path) = std::env::var("QINGCHENG_DUMP") {
+                renderer.dump_framebuffer_png(&path);
+            }
+        }
+
+        let _ = surface.swap_buffers(context);
     }
 
     // ==================== 更新 ====================
@@ -544,6 +630,33 @@ impl AppState {
         let now = Instant::now();
         let dt = now.duration_since(self.last_time).as_secs_f32().min(0.1);
         self.last_time = now;
+
+        // ★ 运行时句柄：业务代码（含后台线程）排队的改动在这里统一应用。
+        // 放在更新之前，保证本帧的布局/渲染就反映最新状态。
+        let commands = self.handle.take_commands();
+        if !commands.is_empty() {
+            for cmd in commands {
+                crate::app_handle::apply_command(&mut self.component_tree, cmd);
+            }
+            // 命令可能增删子组件/改可见性，布局必须重算否则 rect 过期
+            self.component_tree.refresh_layout();
+            self.needs_redraw = true;
+        }
+        if let Some(theme) = self.handle.take_theme() {
+            self.current_theme = theme;
+            self.component_tree.propagate_theme(theme);
+            self.needs_redraw = true;
+        }
+        if let Some(req) = self.handle.take_dialog() {
+            let mut dialog =
+                Dialog::new("handle-dialog", &req.title, &req.message).with_type(req.kind);
+            dialog.show();
+            self.dialog_manager.show(dialog);
+            self.needs_redraw = true;
+        }
+        if self.handle.take_redraw() {
+            self.needs_redraw = true;
+        }
 
         let events: Vec<Event> = Vec::new();
         let _actions = self.component_tree.update(dt, &events);
@@ -566,55 +679,59 @@ impl AppState {
         if let Some(window) = self.window.as_ref() {
             let size = window.inner_size();
             let logical_w = size.width as f32 / self.scale_factor;
-            self.toast_manager.layout(logical_w - 340.0, 20.0, 10.0);
+            self.toast_manager.layout(logical_w - 340.0, 20.0, 24.0);
         }
 
         // 动画状态由 about_to_wait 统一处理，不再在此设置 needs_redraw
 
-        // 滚动监听：根据滚动位置更新侧边栏高亮
-        self.update_scroll_spy();
+        // IME 候选窗跟随光标（聚焦变化、光标移动、滚动都会反映到下一帧）
+        self.sync_ime_caret();
     }
 
-    /// 滚动监听：检测当前视口中显示的 section，更新侧边栏高亮
-    fn update_scroll_spy(&mut self) {
-        // 仅在滚动位置变化时重新计算，避免每帧遍历组件树
-        if !self.scroll_dirty {
+    /// 把 IME 候选窗锚到当前焦点组件的光标处。
+    /// 只在“该不该启用 / 位置是否变化”时调用系统 API，避免每帧重复设置。
+    fn sync_ime_caret(&mut self) {
+        let caret = if self.dialog_manager.is_modal_active() {
+            None // 模态框期间不向背后的输入框输入
+        } else {
+            self.component_tree.focused_ime_rect()
+        };
+
+        let Some(rect) = caret else {
+            if self.ime_allowed {
+                self.ime_allowed = false;
+                self.last_ime_caret = None;
+                if let Some(window) = self.window.as_ref() {
+                    window.set_ime_allowed(false);
+                }
+            }
             return;
-        }
-        self.scroll_dirty = false;
+        };
 
-    let viewport_top = match self.component_tree.find_component("main") {
-        Some(scroll) => scroll.rect().y,
-        None => return,
-    };
-
-    let sections: [(&str, usize); 9] = [
-        ("sec_hero", 0),
-        ("sec_principles", 1),
-        ("sec_colors", 2),
-        ("sec_themes", 3),
-        ("sec_typo", 4),
-        ("sec_spacing", 5),
-        ("sec_shadow", 6),
-        ("sec_components", 7),
-        ("sec_presets", 8),
-    ];
-
-    let mut active_index = 0;
-    for (sec_id, idx) in &sections {
-        if let Some(sec) = self.component_tree.find_component(sec_id) {
-            // section 顶部在视口顶部 + 80px 偏移以内时视为"当前"
-            if sec.rect().y <= viewport_top + 80.0 {
-                active_index = *idx;
+        let scale = self.scale_factor;
+        if !self.ime_allowed {
+            self.ime_allowed = true;
+            self.last_ime_caret = None;
+            if let Some(window) = self.window.as_ref() {
+                window.set_ime_allowed(true);
             }
         }
-    }
 
-    if active_index != self.active_nav {
-        self.active_nav = active_index;
-        self.component_tree.update_nav_styles(active_index);
-        self.request_redraw();
-    }
+        let area = (
+            (rect.x * scale) as i32,
+            (rect.y * scale) as i32,
+            ((rect.h * scale).max(1.0)) as i32,
+        );
+        if self.last_ime_caret == Some(area) {
+            return;
+        }
+        self.last_ime_caret = Some(area);
+        if let Some(window) = self.window.as_ref() {
+            window.set_ime_cursor_area(
+                winit::dpi::PhysicalPosition::new(area.0, area.1),
+                winit::dpi::PhysicalSize::new(1, area.2),
+            );
+        }
     }
 
     // ==================== 事件处理 ====================
@@ -623,8 +740,11 @@ impl AppState {
         self.mouse_x = x;
         self.mouse_y = y;
         let event = Event::MouseMove { x, y };
-        // 直接 dispatch_event 避免 ComponentTree::update 中多余的 root.update(0.0, &[]) 动画空转
-        let _actions = self.component_tree.dispatch_event(&event);
+        // 模态对话框期间：指针只驱动对话框（背后组件不响应 hover）
+        if !self.dialog_manager.is_modal_active() {
+            // 直接 dispatch_event 避免 ComponentTree::update 中多余的 root.update(0.0, &[]) 动画空转
+            let _actions = self.component_tree.dispatch_event(&event);
+        }
         let events = std::slice::from_ref(&event);
         self.toast_manager.update(0.0, events);
         self.dialog_manager.update(0.0, events);
@@ -688,11 +808,38 @@ impl AppState {
         };
 
         if self.dialog_manager.has_visible_dialog() {
-            self.dialog_manager.update(0.0, &events);
-        } else {
+            // 模态：任何点击都只给对话框（点外部=按配置关闭，绝不穿透到背后组件）；
+            // 非模态：点在对话框主体内时也不再分发给背后组件。
+            let modal = self.dialog_manager.is_modal_active();
+            let over_dialog = self.dialog_manager.hit_test(x, y);
+            if modal || over_dialog {
+                self.dialog_manager.update(0.0, &events);
+                if !pressed {
+                    // 弹窗弹出时可能有组件正处于按下/拖拽/选区态（例如按下按钮后
+                    // 由定时任务或后台线程弹出模态框）。模态分支不再向组件树分发，
+                    // 但必须广播一次释放，否则那个组件的 pressed/dragging 永远不复位。
+                    let release = Event::PointerRelease;
+                    self.component_tree.dispatch_event(&release);
+                }
+                self.request_redraw();
+                return;
+            }
+            if !pressed {
+                // 非模态：指针在对话框外抬起时也把释放事件给对话框，
+                // 否则按在按钮上拖出去松手会让 pressed_button 永久卡住。
+                self.dialog_manager.update(0.0, &events);
+            }
+        }
+        {
             // 不在此处 request_redraw —— 等事件处理完毕后统一请求，
             // 避免在 dispatch_event 之前触发一次"旧状态"的冗余重绘
             let actions = self.component_tree.dispatch_event(events.first().unwrap());
+            // MouseUp 走精确分发，指针落在组件外时按下的组件收不到释放事件。
+            // 统一广播一次 PointerRelease，让 pressed/dragging/selecting 幂等复位。
+            if !pressed {
+                let release = Event::PointerRelease;
+                self.component_tree.dispatch_event(&release);
+            }
             self.toast_manager.update(0.0, &events);
 
             let need_redraw = true; // 默认：鼠标点击后需要重绘
@@ -700,56 +847,17 @@ impl AppState {
             for action in &actions {
                 match action {
                     Action::Clicked { component_id } => {
-                        // 侧边栏导航项点击 → 滚动到对应区块
-                        if let Some(section) = component_id.strip_prefix("nav_") {
-                            let (target, nav_idx) = match section {
-                                "01" => ("sec_hero", 0),
-                                "02" => ("sec_principles", 1),
-                                "03" => ("sec_colors", 2),
-                                "04" => ("sec_themes", 3),
-                                "05" => ("sec_typo", 4),
-                                "06" => ("sec_spacing", 5),
-                                "07" => ("sec_shadow", 6),
-                                "08" => ("sec_components", 7),
-                                "09" => ("sec_presets", 8),
-                                _ => ("", 0),
-                            };
-                            if !target.is_empty() {
-                                if let Some(scroll) =
-                                    self.component_tree.find_component_mut("main")
-                                {
-                                    scroll.scroll_to_child(target);
-                                }
-                                // 直接设置高亮，跳过 update_scroll_spy 的树遍历
-                                self.active_nav = nav_idx;
-                                self.component_tree.update_nav_styles(nav_idx);
-                                self.scroll_dirty = false;
-                            }
-                        }
+                        // 框架不再认识任何业务 id：侧边栏导航、区块跳转这类逻辑
+                        // 由应用自己用 AppHandle 完成（见 examples/showcase.rs）
+                        log::debug!("Clicked: {component_id}");
                     }
                     Action::RequestFocus { component_id } => {
-                        // 有组件获得焦点（输入框等）→ 启用 IME 并设置候选窗位置
-                        // 先取出焦点组件位置，避免与 window 引用产生借用冲突
-                        let (cx, cy) = self
-                            .component_tree
-                            .find_component(component_id)
-                            .map(|c| {
-                                let r = c.rect();
-                                (r.x + 8.0, r.y + r.h - 4.0)
-                            })
-                            .unwrap_or((x, y));
-                        if let Some(window) = self.window.as_ref() {
-                            window.set_ime_allowed(true);
-                            let scale = self.scale_factor;
-                            // winit IME 坐标：物理坐标，y 从顶部向下（无需 OpenGL 翻转）
-                            window.set_ime_cursor_area(
-                                winit::dpi::PhysicalPosition::new(
-                                    (cx * scale) as i32,
-                                    (cy * scale) as i32,
-                                ),
-                                winit::dpi::PhysicalSize::new(1, (20.0 * scale) as i32),
-                            );
-                        }
+                        // 真正转移焦点：旧焦点 set_focused(false)，新焦点 set_focused(true)。
+                        // 不做这一步，多个输入框会同时处于 focused，键盘输入被重复插入。
+                        self.component_tree.focus(component_id);
+                        // IME 候选窗位置由 sync_ime_caret 按组件真实光标位置设置：
+                        // 下一帧生效，且光标移动/滚动时会自动跟随。
+                        self.last_ime_caret = None;
                     }
                     Action::Custom { name, data } if name == "scroll_to" => {
                         let section_id = String::from_utf8_lossy(data).to_string();
@@ -758,6 +866,20 @@ impl AppState {
                         }
                     }
                     _ => {}
+                }
+            }
+
+            // 点击没有请求焦点的位置（空白处、按钮、卡片……）时清除焦点。
+            // 否则旧输入框会一直保留光标与 IME 焦点，点完别处继续打字还是进旧框。
+            if pressed
+                && !actions
+                    .iter()
+                    .any(|a| matches!(a, Action::RequestFocus { .. }))
+            {
+                let had_focus = self.component_tree.clear_focus();
+                if had_focus {
+                    // 失焦后 sync_ime_caret 会在下一帧关闭 IME；这里先让锚点失效
+                    self.last_ime_caret = None;
                 }
             }
 
@@ -773,18 +895,25 @@ impl AppState {
         modifiers: crate::framework::Modifiers,
         pressed: bool,
     ) {
-        // ★ Tab 键切换焦点
+        // ★ 模态对话框：键盘（含 Tab 焦点、Esc、Enter）只给对话框，不落到背后组件
+        if self.dialog_manager.is_modal_active() {
+            let event = if pressed {
+                Event::KeyDown { key, modifiers }
+            } else {
+                Event::KeyUp { key, modifiers }
+            };
+            self.dialog_manager
+                .update(0.0, std::slice::from_ref(&event));
+            self.request_redraw();
+            return;
+        }
+
+        // ★ Tab 键切换焦点（只含可聚焦组件，且真正转移焦点）
         if key == Key::Tab && pressed {
             if modifiers.shift {
                 self.component_tree.focus_prev();
             } else {
                 self.component_tree.focus_next();
-            }
-            // 发送焦点事件
-            let focus_id = self.component_tree.focused_id();
-            if let Some(_id) = focus_id {
-                let events = vec![Event::FocusIn];
-                let _actions = self.component_tree.update(0.0, &events);
             }
             self.request_redraw();
             return;
@@ -804,6 +933,10 @@ impl AppState {
     }
 
     fn handle_char_input(&mut self, ch: char) {
+        // 模态对话框期间不向背后组件插入字符
+        if self.dialog_manager.is_modal_active() {
+            return;
+        }
         let event = Event::CharInput { ch };
         let _actions = self.component_tree.dispatch_event(&event);
         let events = std::slice::from_ref(&event);
@@ -882,7 +1015,9 @@ impl AppState {
             self.secondary = None;
             return;
         }
-        let Some(sec) = self.secondary.as_mut() else { return };
+        let Some(sec) = self.secondary.as_mut() else {
+            return;
+        };
         match event {
             WindowEvent::RedrawRequested => {
                 sec.render();
@@ -911,9 +1046,17 @@ impl AppState {
                 };
                 let pressed = state == winit::event::ElementState::Pressed;
                 let event = if pressed {
-                    Event::MouseDown { x: 0.0, y: 0.0, button: btn }
+                    Event::MouseDown {
+                        x: 0.0,
+                        y: 0.0,
+                        button: btn,
+                    }
                 } else {
-                    Event::MouseUp { x: 0.0, y: 0.0, button: btn }
+                    Event::MouseUp {
+                        x: 0.0,
+                        y: 0.0,
+                        button: btn,
+                    }
                 };
                 // 坐标取上次 mouse 位置（简化：次窗口 hover 用 0,0 也够用——事件分发按 rect 命中）
                 let _ = sec.tree.dispatch_event(&event);
@@ -923,7 +1066,12 @@ impl AppState {
                     winit::event::MouseScrollDelta::LineDelta(x, y) => (x * 20.0, y * 20.0),
                     winit::event::MouseScrollDelta::PixelDelta(pos) => (pos.x as f32, pos.y as f32),
                 };
-                let event = Event::MouseScroll { dx, dy, x: 0.0, y: 0.0 };
+                let event = Event::MouseScroll {
+                    dx,
+                    dy,
+                    x: 0.0,
+                    y: 0.0,
+                };
                 let _ = sec.tree.dispatch_event(&event);
             }
             WindowEvent::KeyboardInput { event, .. } => {
@@ -931,9 +1079,15 @@ impl AppState {
                     if let Some(key) = winit_key_to_framework_key(key) {
                         let pressed = event.state == winit::event::ElementState::Pressed;
                         let event = if pressed {
-                            Event::KeyDown { key, modifiers: Modifiers::default() }
+                            Event::KeyDown {
+                                key,
+                                modifiers: Modifiers::default(),
+                            }
                         } else {
-                            Event::KeyUp { key, modifiers: Modifiers::default() }
+                            Event::KeyUp {
+                                key,
+                                modifiers: Modifiers::default(),
+                            }
                         };
                         let _ = sec.tree.dispatch_event(&event);
                     }
@@ -953,15 +1107,11 @@ impl AppState {
     ) {
         let window_attributes = Window::default_attributes()
             .with_title(&config.title)
-            .with_inner_size(winit::dpi::LogicalSize::new(
-                config.width,
-                config.height,
-            ))
+            .with_inner_size(winit::dpi::LogicalSize::new(config.width, config.height))
             .with_resizable(config.resizable)
             .with_visible(true);
 
-        let display_builder = DisplayBuilder::new()
-            .with_window_attributes(Some(window_attributes));
+        let display_builder = DisplayBuilder::new().with_window_attributes(Some(window_attributes));
 
         let (window, gl_config) = display_builder
             .build(
@@ -1052,7 +1202,7 @@ impl AppState {
     }
 }
 
-impl ApplicationHandler for AppState {
+impl ApplicationHandler<UserEvent> for AppState {
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
         if self.window.is_none() {
             self.init_gl(event_loop);
@@ -1074,7 +1224,8 @@ impl ApplicationHandler for AppState {
                          the window may appear blank. Check that components have \
                          valid rects and that GL context is active. \
                          (fps={:.0}, frame_time={:.1}ms)",
-                        stats.fps, stats.frame_time_ms
+                        stats.fps,
+                        stats.frame_time_ms
                     );
                 }
             }
@@ -1124,7 +1275,18 @@ impl ApplicationHandler for AppState {
                 if focused {
                     self.force_redraw_frames = 3;
                     self.request_redraw();
+                } else {
+                    // 失焦时收不到 MouseUp：广播释放，清空按下/拖拽态
+                    let event = Event::PointerRelease;
+                    self.component_tree.dispatch_event(&event);
+                    self.request_redraw();
                 }
+            }
+            WindowEvent::CursorLeft { .. } => {
+                // 指针离开窗口后松手，MouseUp 不会送达，必须兜底释放
+                let event = Event::PointerRelease;
+                self.component_tree.dispatch_event(&event);
+                self.request_redraw();
             }
             WindowEvent::Resized(new_size) => {
                 self.handle_resize(new_size.width, new_size.height);
@@ -1172,7 +1334,6 @@ impl ApplicationHandler for AppState {
                 let event_ref = std::slice::from_ref(&event);
                 self.toast_manager.update(0.0, event_ref);
                 self.dialog_manager.update(0.0, event_ref);
-                self.scroll_dirty = true;
                 self.request_redraw();
             }
             WindowEvent::KeyboardInput {
@@ -1191,6 +1352,7 @@ impl ApplicationHandler for AppState {
                 if let Some(key_text) = key_event.text {
                     if key_event.state == winit::event::ElementState::Pressed
                         && !key_text.is_empty()
+                        && !self.ctrl_pressed
                     {
                         for ch in key_text.chars() {
                             // 跳过控制字符（Backspace \u{8}、Tab \u{9}、Enter \u{a} 等），
@@ -1202,20 +1364,31 @@ impl ApplicationHandler for AppState {
                     }
                 }
 
-                if let winit::keyboard::Key::Named(key) = key_event.logical_key {
-                    if let Some(k) = winit_key_to_framework_key(key) {
-                        let mods = crate::framework::Modifiers {
-                            shift: self.shift_pressed,
-                            ctrl: self.ctrl_pressed,
-                            alt: self.alt_pressed,
-                            meta: false,
-                        };
-                        self.handle_key_event(
-                            k,
-                            mods,
-                            key_event.state == winit::event::ElementState::Pressed,
-                        );
+                let mods = crate::framework::Modifiers {
+                    shift: self.shift_pressed,
+                    ctrl: self.ctrl_pressed,
+                    alt: self.alt_pressed,
+                    meta: false,
+                };
+                let pressed = key_event.state == winit::event::ElementState::Pressed;
+
+                match &key_event.logical_key {
+                    winit::keyboard::Key::Named(key) => {
+                        if let Some(k) = winit_key_to_framework_key(*key) {
+                            self.handle_key_event(k, mods, pressed);
+                        }
                     }
+                    winit::keyboard::Key::Character(s) if self.ctrl_pressed => {
+                        // Ctrl+字母：映射成 Key::C/V/A/X/Z 等，否则快捷键永远到不了
+                        // 任何组件（之前只映射 NamedKey，TextEditor 的剪贴板分支是死代码）。
+                        let mut chars = s.chars();
+                        if let (Some(ch), None) = (chars.next(), chars.next()) {
+                            if let Some(k) = ascii_letter_key(ch) {
+                                self.handle_key_event(k, mods, pressed);
+                            }
+                        }
+                    }
+                    _ => {}
                 }
             }
             WindowEvent::ModifiersChanged(mod_state) => {
@@ -1240,24 +1413,34 @@ impl ApplicationHandler for AppState {
                         // IME 已启用，无需分发事件
                     }
                     winit::event::Ime::Preedit(text, _) => {
+                        // 模态对话框期间 IME 不向背后组件输入
+                        if self.dialog_manager.is_modal_active() {
+                            return;
+                        }
                         let event = Event::ImePreedit { text };
                         let _actions = self.component_tree.dispatch_event(&event);
                         self.toast_manager.update(0.0, std::slice::from_ref(&event));
-                        self.dialog_manager.update(0.0, std::slice::from_ref(&event));
+                        self.dialog_manager
+                            .update(0.0, std::slice::from_ref(&event));
                         self.request_redraw();
                     }
                     winit::event::Ime::Commit(text) => {
+                        if self.dialog_manager.is_modal_active() {
+                            return;
+                        }
                         let event = Event::ImeCommit { text };
                         let _actions = self.component_tree.dispatch_event(&event);
                         self.toast_manager.update(0.0, std::slice::from_ref(&event));
-                        self.dialog_manager.update(0.0, std::slice::from_ref(&event));
+                        self.dialog_manager
+                            .update(0.0, std::slice::from_ref(&event));
                         self.request_redraw();
                     }
                     winit::event::Ime::Disabled => {
                         let event = Event::ImeDisabled;
                         let _actions = self.component_tree.dispatch_event(&event);
                         self.toast_manager.update(0.0, std::slice::from_ref(&event));
-                        self.dialog_manager.update(0.0, std::slice::from_ref(&event));
+                        self.dialog_manager
+                            .update(0.0, std::slice::from_ref(&event));
                         self.request_redraw();
                     }
                 }
@@ -1266,7 +1449,32 @@ impl ApplicationHandler for AppState {
         }
     }
 
+    fn user_event(&mut self, _event_loop: &ActiveEventLoop, event: UserEvent) {
+        match event {
+            // 句柄（可能来自后台线程）请求刷新：置脏并触发一次重绘
+            UserEvent::Wake => {
+                self.needs_redraw = true;
+                if let Some(window) = self.window.as_ref() {
+                    window.request_redraw();
+                }
+            }
+        }
+    }
+
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        // ★ 句柄请求退出（后台任务完成后调 handle.quit()）
+        if self.handle.quit_requested() {
+            if let (Some(context), Some(surface)) = (self.gl_context.take(), self.gl_surface.take())
+            {
+                let _not_current = context.make_not_current();
+                drop(surface);
+            }
+            self.window = None;
+            self.renderer = None;
+            event_loop.exit();
+            return;
+        }
+
         // ★ 次窗口异步初始化：主窗口首帧后第一次 about_to_wait 时初始化，
         // 避免同步创建第二个 GL context 阻塞主窗口（实测阻塞约 6 秒）
         if self.pending_secondary.is_some() && self.window.is_some() {
@@ -1277,7 +1485,8 @@ impl ApplicationHandler for AppState {
 
         // ★ 主/次窗口重绘条件完全独立：次窗口待重绘不再连带主窗口狂刷
         // （之前主窗口包含 sec_redraw → 次窗口有 pending 时主窗口 60fps 连刷 → 闪烁）
-        let main_needs = self.needs_redraw || self.force_redraw_frames > 0
+        let main_needs = self.needs_redraw
+            || self.force_redraw_frames > 0
             || self.component_tree.has_active_animations()
             || self.toast_manager.has_active_animations()
             || self.dialog_manager.has_active_animations();
@@ -1302,7 +1511,7 @@ impl ApplicationHandler for AppState {
                     }
                     self.needs_redraw = false;
                 }
-        // 次窗口：只在次窗口自身需要时重绘
+                // 次窗口：只在次窗口自身需要时重绘
                 if sec_needs {
                     if let Some(sec) = self.secondary.as_mut() {
                         if sec.needs_redraw {
@@ -1324,6 +1533,40 @@ impl ApplicationHandler for AppState {
 }
 
 // ==================== 辅助：winit Key → framework Key 映射 ====================
+
+/// ASCII 字母 → framework Key（用于 Ctrl+C/V/A/X/Z 等快捷键）
+fn ascii_letter_key(ch: char) -> Option<crate::framework::Key> {
+    use crate::framework::Key;
+    Some(match ch.to_ascii_lowercase() {
+        'a' => Key::A,
+        'b' => Key::B,
+        'c' => Key::C,
+        'd' => Key::D,
+        'e' => Key::E,
+        'f' => Key::F,
+        'g' => Key::G,
+        'h' => Key::H,
+        'i' => Key::I,
+        'j' => Key::J,
+        'k' => Key::K,
+        'l' => Key::L,
+        'm' => Key::M,
+        'n' => Key::N,
+        'o' => Key::O,
+        'p' => Key::P,
+        'q' => Key::Q,
+        'r' => Key::R,
+        's' => Key::S,
+        't' => Key::T,
+        'u' => Key::U,
+        'v' => Key::V,
+        'w' => Key::W,
+        'x' => Key::X,
+        'y' => Key::Y,
+        'z' => Key::Z,
+        _ => return None,
+    })
+}
 
 fn winit_key_to_framework_key(key: winit::keyboard::NamedKey) -> Option<crate::framework::Key> {
     use crate::framework::Key;

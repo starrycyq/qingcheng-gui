@@ -1,8 +1,8 @@
-use crate::framework::{ComponentBase, Event, Padding, Rect, Rgba, Style};
+use crate::framework::{Action, ComponentBase, Event, Padding, Rect, Rgba, Style};
 use crate::impl_component_base;
 use crate::renderer::Renderer;
 
-/// 简单表格组件：表头 + 斑马纹数据行，列宽均分。
+/// 简单表格组件：表头 + 斑马纹数据行，列宽均分。支持点击选中行。
 /// 大量行时由外层 ScrollContainer 承载滚动。
 pub struct Table {
     pub base: ComponentBase,
@@ -14,6 +14,10 @@ pub struct Table {
     cell_fg: Rgba,
     row_height: f32,
     header_height: f32,
+    /// 当前选中行（None = 未选中）
+    selected: Option<usize>,
+    /// 选中回调
+    on_select: Option<Box<dyn Fn(Option<usize>) + 'static>>,
 }
 
 impl Table {
@@ -33,8 +37,26 @@ impl Table {
             cell_fg: qingcheng::light::TEXT_SECONDARY,
             row_height: 32.0,
             header_height: 36.0,
+            selected: None,
+            on_select: None,
             base,
         }
+    }
+
+    #[allow(dead_code)]
+    pub fn with_rect(mut self, x: f32, y: f32, w: f32, h: f32) -> Self {
+        self.base.rect = Rect::new(x, y, w, h);
+        self.base.relative_rect = Rect::new(x, y, w, h);
+        if w > 0.0 || h > 0.0 {
+            self.base.size = crate::framework::Size::new(w, h);
+        }
+        self
+    }
+
+    /// 链式设置尺寸（flex 下 0 表示 auto 拉伸）
+    pub fn with_size(mut self, w: f32, h: f32) -> Self {
+        self.base.size = crate::framework::Size::new(w, h);
+        self
     }
 
     /// 设置数据行（每行单元格数量应与表头一致）
@@ -58,6 +80,46 @@ impl Table {
         self
     }
 
+    /// 选中行回调（点击行时触发，参数为选中行索引）
+    pub fn on_select<F>(mut self, callback: F) -> Self
+    where
+        F: Fn(Option<usize>) + 'static,
+    {
+        self.on_select = Some(Box::new(callback));
+        self
+    }
+
+    /// 当前选中行
+    pub fn selected(&self) -> Option<usize> {
+        self.selected
+    }
+
+    /// 设置选中行
+    pub fn set_selected(&mut self, index: Option<usize>) {
+        self.selected = index;
+    }
+
+    /// 点击命中行号（给定窗口坐标）
+    fn row_at(&self, x: f32, y: f32) -> Option<usize> {
+        let rect = self.base.rect;
+        let padding = self.base.style.padding;
+        let content_x = rect.x + padding.left;
+        let content_y = rect.y + padding.top;
+        let usable_w = (rect.w - padding.left - padding.right).max(0.0);
+        if x < content_x || x > content_x + usable_w {
+            return None;
+        }
+        let local_y = y - content_y - self.header_height;
+        if local_y < 0.0 {
+            return None; // 表头区域
+        }
+        let n = self.rows.len();
+        if n == 0 {
+            return None;
+        }
+        Some((local_y / self.row_height).floor() as usize).filter(|r| *r < n)
+    }
+
     /// 内容总高度（表头 + 所有行），供 ScrollContainer 内容尺寸
     pub fn content_height(&self) -> f32 {
         self.header_height + self.rows.len() as f32 * self.row_height
@@ -71,15 +133,7 @@ impl Table {
     }
 
     /// 单元格文字绘制：垂直居中在单元格内
-    fn draw_cell(
-        &self,
-        renderer: &mut Renderer,
-        text: &str,
-        x: f32,
-        y: f32,
-        h: f32,
-        color: Rgba,
-    ) {
+    fn draw_cell(&self, renderer: &mut Renderer, text: &str, x: f32, y: f32, h: f32, color: Rgba) {
         if text.is_empty() {
             return;
         }
@@ -131,8 +185,29 @@ impl_component_base!(Table {
         crate::framework::Size::new(w, h)
     }
 
-    fn update(&mut self, _dt: f32, _events: &[Event]) -> Vec<crate::framework::Action> {
-        Vec::new()
+    fn update(&mut self, _dt: f32, events: &[Event]) -> Vec<crate::framework::Action> {
+        let mut actions = Vec::new();
+        for event in events {
+            if let Event::MouseDown { x, y, .. } = event {
+                if let Some(row) = self.row_at(*x, *y) {
+                    self.selected = Some(row);
+                    if let Some(ref cb) = self.on_select {
+                        cb(Some(row));
+                    }
+                    actions.push(Action::Custom {
+                        name: "table_row_selected".into(),
+                        data: row.to_le_bytes().to_vec(),
+                    });
+                } else {
+                    // 点到表头或空白处：取消选中
+                    self.selected = None;
+                    if let Some(ref cb) = self.on_select {
+                        cb(None);
+                    }
+                }
+            }
+        }
+        actions
     }
 
     fn render(&self, renderer: &mut Renderer) {
@@ -179,10 +254,9 @@ impl_component_base!(Table {
             );
         }
 
-        // ===== 数据行（斑马纹）=====
+        // ===== 数据行（斑马纹 + 选中高亮）=====
         for (r, row) in self.rows.iter().enumerate() {
             let y = header_rect.y + self.header_height + r as f32 * self.row_height;
-            // 斑马纹：偶数行画浅背景
             if r % 2 == 1 {
                 renderer.draw_rounded_rect(
                     rect.x + padding.left,
@@ -196,6 +270,17 @@ impl_component_base!(Table {
                         self.row_bg_alt.b,
                         self.row_bg_alt.a * alpha,
                     ],
+                );
+            }
+            // 选中行高亮（覆盖斑马纹）
+            if self.selected == Some(r) {
+                renderer.draw_rounded_rect(
+                    rect.x + padding.left,
+                    y,
+                    usable_w,
+                    self.row_height,
+                    4.0,
+                    crate::framework::qingcheng::flame::C500.with_alpha(0.12 * alpha).to_array(),
                 );
             }
             // 单元格文字（行数据不足表头时补空）
@@ -229,8 +314,7 @@ mod tests {
 
     #[test]
     fn test_table_with_rows() {
-        let t = Table::new("tbl", vec!["A", "B"])
-            .with_rows(vec![vec!["1", "2"], vec!["3", "4"]]);
+        let t = Table::new("tbl", vec!["A", "B"]).with_rows(vec![vec!["1", "2"], vec!["3", "4"]]);
         assert_eq!(t.rows.len(), 2);
         assert_eq!(t.rows[0][0], "1");
         assert_eq!(t.rows[1][1], "4");
@@ -262,5 +346,80 @@ mod tests {
         // auto 宽度 0（grow），高度 = 表头 36 + 1 行 32
         assert!((hint.width - 0.0).abs() < 0.001);
         assert!((hint.height - 68.0).abs() < 0.001);
+    }
+
+    // ==================== 点击选中 ====================
+
+    #[test]
+    fn test_table_click_selects_row() {
+        use crate::framework::{Component, MouseButton};
+        let mut t = Table::new("tbl", vec!["A", "B"])
+            .with_rect(0.0, 0.0, 300.0, 200.0)
+            .with_rows(vec![vec!["1", "2"], vec!["3", "4"], vec!["5", "6"]]);
+        assert_eq!(t.selected(), None);
+
+        // 点第二行（header 36 + row_height 32 = y 68..100）
+        t.update(
+            0.0,
+            &[Event::MouseDown {
+                x: 50.0,
+                y: 80.0,
+                button: MouseButton::Left,
+            }],
+        );
+        assert_eq!(t.selected(), Some(1), "点击第二行应选中索引 1");
+
+        // 点表头：取消选中
+        t.update(
+            0.0,
+            &[Event::MouseDown {
+                x: 50.0,
+                y: 10.0,
+                button: MouseButton::Left,
+            }],
+        );
+        assert_eq!(t.selected(), None, "点表头应取消选中");
+    }
+
+    #[test]
+    fn test_table_on_select_callback() {
+        use std::sync::{Arc, Mutex};
+        let selected = Arc::new(Mutex::new(Vec::<Option<usize>>::new()));
+        let sink = selected.clone();
+        let mut t = Table::new("tbl", vec!["A"])
+            .with_rect(0.0, 0.0, 300.0, 200.0)
+            .with_rows(vec![vec!["1"], vec!["2"]])
+            .on_select(move |idx| sink.lock().unwrap().push(idx));
+
+        t.update(
+            0.0,
+            &[Event::MouseDown {
+                x: 10.0,
+                y: 50.0,
+                button: crate::framework::MouseButton::Left,
+            }],
+        );
+        // y=50：local_y = 50 - 36 = 14，在第一行内 → 选中行 0
+        assert_eq!(*selected.lock().unwrap(), vec![Some(0)]);
+
+        // 点表头
+        t.update(
+            0.0,
+            &[Event::MouseDown {
+                x: 10.0,
+                y: 10.0,
+                button: crate::framework::MouseButton::Left,
+            }],
+        );
+        assert_eq!(*selected.lock().unwrap(), vec![Some(0), None]);
+    }
+
+    #[test]
+    fn test_table_set_selected() {
+        let mut t = Table::new("tbl", vec!["A"]).with_rows(vec![vec!["1"], vec!["2"]]);
+        t.set_selected(Some(1));
+        assert_eq!(t.selected(), Some(1));
+        t.set_selected(None);
+        assert_eq!(t.selected(), None);
     }
 }

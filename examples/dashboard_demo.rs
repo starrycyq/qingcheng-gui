@@ -9,13 +9,17 @@ use std::sync::{Arc, Mutex};
 
 fn main() {
     // 跨帧共享的系统负载值：在 app.run 闭包外持有（参考 AGENTS.md「跨帧状态保持」+「坑3」）。
-    // Slider 的 on_change 写入它，右侧 Label 每帧读取它并刷新文本。
+    // Slider 的 on_change 写入它，同时用 AppHandle 把新值写回 Label。
     let load_value: Arc<Mutex<f32>> = Arc::new(Mutex::new(42.0));
 
     let app = App::new("清诚仪表盘", 960, 640);
+    let ui = app.handle();
     let lv = load_value.clone();
     app.run(
-        move |root: &mut Container, _toast: &mut ToastManager, _dialog: &mut DialogManager, _toast_req| {
+        move |root: &mut Container,
+              _toast: &mut ToastManager,
+              _dialog: &mut DialogManager,
+              _toast_req| {
             // ===== 背景层 + 页面布局（flex_col + Stretch 让子区块横向填满）=====
             // 角色：页面背景 light::BG_PRIMARY（暖白 #FAF9F8）
             root.base.style = Style::default()
@@ -24,8 +28,11 @@ fn main() {
             root.base.layout = Layout::flex_col().gap(16.0).align(Align::Stretch);
 
             // ===== 顶部标题栏：左标题组 / 右操作组，两端对齐 =====
-            let mut header = Container::new("header")
-                .with_layout(Layout::flex_row().justify(Justify::SpaceBetween).align(Align::Center));
+            let mut header = Container::new("header").with_layout(
+                Layout::flex_row()
+                    .justify(Justify::SpaceBetween)
+                    .align(Align::Center),
+            );
 
             // 左侧视觉单元：大标题 + 副标题，gap(4) 形成紧凑单元
             let mut header_left = Container::new("header-left")
@@ -61,8 +68,8 @@ fn main() {
             root.add_child(Box::new(header));
 
             // ===== 指标卡片网格：flex_row + wrap，4 张卡片 =====
-            let mut grid = Container::new("kpi-grid")
-                .with_layout(Layout::flex_row().gap(16.0).wrap(true));
+            let mut grid =
+                Container::new("kpi-grid").with_layout(Layout::flex_row().gap(16.0).wrap(true));
             let metrics: [(&str, &str, &str, &str); 4] = [
                 ("kpi-users", "总用户", "12,847", "较上月 +8.2%"),
                 ("kpi-active", "今日活跃", "3,294", "较上月 +5.1%"),
@@ -77,17 +84,17 @@ fn main() {
                 card.base.style = qingcheng_card().padding(Padding::all(20.0));
                 // 信息层级（按角色）：标题(次要) → 数值(火焰强调) → 描述(辅助)
                 card.add_child(Box::new(
-                    Label::new(&format!("{}-title", id), title)
+                    Label::new(&format!("{id}-title"), title)
                         .with_text_size(13.0)
                         .with_foreground(qingcheng::light::TEXT_SECONDARY),
                 ));
                 card.add_child(Box::new(
-                    Label::new(&format!("{}-value", id), value)
+                    Label::new(&format!("{id}-value"), value)
                         .with_text_size(28.0)
                         .with_foreground(qingcheng::flame::C500),
                 ));
                 card.add_child(Box::new(
-                    Label::new(&format!("{}-desc", id), desc)
+                    Label::new(&format!("{id}-desc"), desc)
                         .with_text_size(12.0)
                         .with_foreground(qingcheng::light::TEXT_TERTIARY),
                 ));
@@ -106,15 +113,17 @@ fn main() {
                 .with_rect(0.0, 0.0, 0.0, 280.0);
 
             // ----- 面板 1：系统负载（qingcheng_card + padding 20，flex_col gap(16) Stretch）-----
-            // 读取跨帧共享的当前值（每帧重读，Label 文本随之刷新）
             let cur_load = *lv.lock().unwrap();
             let mut load_panel = Container::new("load-panel")
                 .with_layout(Layout::flex_col().gap(16.0).align(Align::Stretch));
             load_panel.base.style = qingcheng_card().padding(Padding::all(20.0));
 
             // 标题行：左标题 / 右当前值，两端对齐
-            let mut load_head = Container::new("load-head")
-                .with_layout(Layout::flex_row().justify(Justify::SpaceBetween).align(Align::Center));
+            let mut load_head = Container::new("load-head").with_layout(
+                Layout::flex_row()
+                    .justify(Justify::SpaceBetween)
+                    .align(Align::Center),
+            );
             // 角色：主文字 light::TEXT_PRIMARY（面板标题）
             load_head.add_child(Box::new(
                 Label::new("load-title", "系统负载")
@@ -123,7 +132,7 @@ fn main() {
             ));
             // 角色：数值/强调 flame::C500（当前值）
             load_head.add_child(Box::new(
-                Label::new("load-value", &format!("当前负载 {:.0}%", cur_load))
+                Label::new("load-value", format!("当前负载 {cur_load:.0}%"))
                     .with_text_size(15.0)
                     .with_foreground(qingcheng::flame::C500),
             ));
@@ -136,13 +145,18 @@ fn main() {
                     .with_foreground(qingcheng::light::TEXT_TERTIARY),
             ));
 
-            // Slider：宽 0 + 父容器 Stretch = 横向填满卡片；on_change 用 move + Arc 写外部状态
+            // Slider：宽 0 + 父容器 Stretch = 横向填满卡片。
+            // on_change 里用 AppHandle 把新值写回 Label（闭包是 'static，拿不到 &mut 组件树）
             let lv2 = lv.clone();
+            let ui_slider = ui.clone();
             let slider = Slider::new("load-slider")
                 .range(0.0, 100.0)
                 .value(cur_load)
                 .with_rect(0.0, 0.0, 0.0, 36.0)
-                .on_change(move |v: f32| *lv2.lock().unwrap() = v);
+                .on_change(move |v: f32| {
+                    *lv2.lock().unwrap() = v;
+                    ui_slider.set_text("load-value", format!("当前负载 {v:.0}%"));
+                });
             load_panel.add_child(Box::new(slider));
             tabs.add_child(Box::new(load_panel));
 
@@ -153,25 +167,47 @@ fn main() {
             act_panel.base.style = qingcheng_card().padding(Padding::all(20.0));
 
             let activities: [(&str, &str, &str, BadgeVariant); 4] = [
-                ("act-1", "张伟完成了账号注册", "2 分钟前", BadgeVariant::Success),
-                ("act-2", "订单 #1024 已支付并发货", "15 分钟前", BadgeVariant::Info),
-                ("act-3", "系统每日自动备份完成", "1 小时前", BadgeVariant::Warning),
-                ("act-4", "7 月收入报告已生成", "3 小时前", BadgeVariant::Default),
+                (
+                    "act-1",
+                    "张伟完成了账号注册",
+                    "2 分钟前",
+                    BadgeVariant::Success,
+                ),
+                (
+                    "act-2",
+                    "订单 #1024 已支付并发货",
+                    "15 分钟前",
+                    BadgeVariant::Info,
+                ),
+                (
+                    "act-3",
+                    "系统每日自动备份完成",
+                    "1 小时前",
+                    BadgeVariant::Warning,
+                ),
+                (
+                    "act-4",
+                    "7 月收入报告已生成",
+                    "3 小时前",
+                    BadgeVariant::Default,
+                ),
             ];
             for (id, desc, time, variant) in activities {
                 let mut row = Container::new(id)
                     .with_rect(0.0, 0.0, 0.0, 36.0)
                     .with_layout(
-                        Layout::flex_row().justify(Justify::SpaceBetween).align(Align::Center),
+                        Layout::flex_row()
+                            .justify(Justify::SpaceBetween)
+                            .align(Align::Center),
                     );
                 // 角色：主文字 light::TEXT_PRIMARY（活动描述）
                 row.add_child(Box::new(
-                    Label::new(&format!("{}-desc", id), desc)
+                    Label::new(&format!("{id}-desc"), desc)
                         .with_text_size(14.0)
                         .with_foreground(qingcheng::light::TEXT_PRIMARY),
                 ));
                 row.add_child(Box::new(
-                    Badge::new(&format!("{}-time", id), time)
+                    Badge::new(&format!("{id}-time"), time)
                         .with_variant(variant)
                         .with_shape(BadgeShape::Pill),
                 ));

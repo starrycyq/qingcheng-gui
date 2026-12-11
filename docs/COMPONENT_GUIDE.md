@@ -6,7 +6,7 @@
 
 1. **Component trait**：所有组件的核心抽象，定义了 `id`、`rect`、`style`、`layout`、`size_hint`、`update`、`render` 等方法，负责事件处理、布局计算和渲染。
 2. **ComponentBase**：每个组件的公共基座结构体，包含 `id`、`rect`、`style`、`layout`、`size`、`visible`、`enabled` 等通用字段。组件通过 `impl_component_base!` 宏或手动实现 `Component` trait 来复用这些字段。
-3. **具体组件**：`Button`、`Label`、`Input`、`Container`、`Checkbox`、`Slider`、`Select`、`Tabs`、`Badge`、`ScrollContainer`、`Image`、`Toast`、`Dialog` 等，各自封装特定的交互逻辑和视觉表现。
+3. **具体组件**：`Button`、`Label`、`Input`、`Container`、`Checkbox`、`Slider`、`Select`、`Tabs`、`Badge`、`ScrollContainer`、`ListView`、`NavigationView`、`Image`、`Table`、`TextEditor`、`Toast`、`Dialog`（共 17 个），各自封装特定的交互逻辑和视觉表现。
 
 所有组件均通过 `Box<dyn Component>` 装入容器树，由 `ComponentTree` 统一驱动更新与渲染。交互型组件额外实现 `Interactive` trait，提供 `is_hovered`、`is_pressed`、`is_focused` 等状态查询。
 
@@ -703,6 +703,64 @@ let badge = Badge::new("status", "在线")
 
 let dot = Badge::dot("notification");
 ```
+
+### ListView 列表容器
+
+行数不定的垂直列表：所有行统一行高、按行堆叠，适合待办、日志流、动态表单。
+通常套在 `ScrollContainer` 里滚动。
+
+- 构造：`ListView::new(id: &str) -> Self`
+- 默认行高：44.0；`size_hint` 宽为 0（auto，由父容器拉伸）、高为 `行数 × 行高`
+
+链式方法：
+
+| 方法 | 签名 | 说明 |
+|------|------|------|
+| `with_row_height` | `(h: f32) -> Self` | 设置统一行高 |
+
+实例方法：
+
+| 方法 | 签名 | 说明 |
+|------|------|------|
+| `add_row` | `(&mut self, row: Box<dyn Component>)` | 构建阶段加一行 |
+| `apply_layout` | `(&mut self)` | 按行堆叠定位子组件（增删后自动调用） |
+
+运行时增删行走请求队列：
+
+```rust
+use qingcheng_gui::child_ops::{request_add_child, request_remove_child};
+
+request_add_child("todo_list".to_string(), Box::new(Container::new("row_1")));
+request_remove_child("todo_list".to_string(), "row_1".to_string());
+```
+
+- 行定位：`y = i × row_height`，宽 = ListView 宽
+- 子组件增删后框架自动重放布局（`on_children_changed`）
+
+### NavigationView 页面切换容器
+
+侧边栏导航场景：同一时刻只渲染、更新、分发事件给激活页。
+
+- 构造：`NavigationView::new(id: &str) -> Self`
+- 页面 rect 由 NavigationView 统一管理（切换到哪页就把 rect 转发给哪页）
+
+实例方法：
+
+| 方法 | 签名 | 说明 |
+|------|------|------|
+| `add_page` | `(&mut self, page: Box<dyn Component>)` | 添加一页（构建阶段） |
+| `select_page` | `(&mut self, index: usize)` | 切换到指定页（越界忽略） |
+| `active_index` | `(&self) -> usize` | 当前激活页索引 |
+
+```rust
+let mut nav = NavigationView::new("main_nav");
+nav.add_page(Box::new(Container::new("page_todo")));
+nav.add_page(Box::new(Container::new("page_settings")));
+root.add_child(Box::new(nav));
+```
+
+- 注意：页面**不在** `children` 里，`find_component` 进不到页面内部。
+  侧边栏切换用共享索引（`Arc<Mutex<usize>>`），每帧 `select_page(*idx.lock().unwrap())` 同步。
 
 ### ScrollContainer 滚动容器
 

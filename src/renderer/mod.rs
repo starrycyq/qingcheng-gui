@@ -25,7 +25,6 @@ pub struct FrameStats {
     pub text_command_count: usize,
 }
 
-
 pub struct Renderer {
     gl: Rc<Context>,
     program: NativeProgram,
@@ -52,7 +51,6 @@ pub struct Renderer {
     frame_times: [f32; 60],
     frame_time_index: usize,
     frame_time_sum: f32,
-
 
     /// 裁剪栈
     clip_stack: Vec<(f32, f32, f32, f32)>,
@@ -368,16 +366,25 @@ impl Renderer {
 
         // 再绘制所有文字（位于最顶层）
         unsafe {
-            self.gl.enable(BLEND);
-            self.gl.blend_func(SRC_ALPHA, ONE_MINUS_SRC_ALPHA);
             for cmd in &self.text_commands {
+                // 每条命令都要重设混合状态：TextRenderer 内部会在结束时 disable(BLEND)，
+                // 只在循环外 enable 一次会导致第 2 条起的文字全部丢失混合。
+                self.gl.enable(BLEND);
+                self.gl.blend_func(SRC_ALPHA, ONE_MINUS_SRC_ALPHA);
                 // 应用文字创建时的裁剪区域（修复：延迟渲染的文字不受 push_clip 影响）
                 if let Some((cx, cy, cw, ch)) = cmd.clip {
                     self.gl.enable(glow::SCISSOR_TEST);
-                    // clip_stack 存的是左上角原点坐标，OpenGL scissor 需翻转 Y
+                    // clip_stack 存的是物理像素、左上角原点，OpenGL scissor 需翻转 Y
                     let phys_h = (self.resolution.1 * self.scale_factor) as i32;
                     let gl_y = phys_h - (cy as i32 + ch as i32);
                     self.gl.scissor(cx as i32, gl_y, cw as i32, ch as i32);
+                } else {
+                    // 无裁剪文字必须显式恢复全屏 scissor，否则会继承上一条命令的裁剪区
+                    // （典型症状：滚动区之后的 Toast/Dialog/输入框文字整段不可见）
+                    let physical_w = (self.resolution.0 * self.scale_factor) as i32;
+                    let physical_h = (self.resolution.1 * self.scale_factor) as i32;
+                    self.gl.enable(glow::SCISSOR_TEST);
+                    self.gl.scissor(0, 0, physical_w, physical_h);
                 }
                 self.text_renderer.render_text(
                     &cmd.text,
@@ -402,12 +409,47 @@ impl Renderer {
         self.vertices.len()
     }
 
+    // TEMP_DIAG: 把当前帧缓冲导出为 PNG（用于无显示环境下的渲染验证）
+    pub fn dump_framebuffer_png(&self, path: &str) {
+        use glow::HasContext;
+        let w = (self.resolution.0 * self.scale_factor) as i32;
+        let h = (self.resolution.1 * self.scale_factor) as i32;
+        let mut buf = vec![0u8; (w * h * 4) as usize];
+        unsafe {
+            self.gl.read_pixels(
+                0,
+                0,
+                w,
+                h,
+                glow::RGBA,
+                glow::UNSIGNED_BYTE,
+                glow::PixelPackData::Slice(Some(&mut buf[..])),
+            );
+        }
+        // OpenGL 原点在左下角，PNG 需要自上而下
+        let mut flipped = vec![0u8; buf.len()];
+        let row = (w * 4) as usize;
+        for y in 0..h as usize {
+            let src = (h as usize - 1 - y) * row;
+            flipped[y * row..y * row + row].copy_from_slice(&buf[src..src + row]);
+        }
+        let img = image::RgbaImage::from_raw(w as u32, h as u32, flipped)
+            .expect("framebuffer size mismatch");
+        if let Err(e) = img.save(path) {
+            log::error!("dump framebuffer failed: {e}");
+        }
+    }
+
     // ==================== 裁剪系统 ====================
 
     /// 推送一个裁剪矩形（scissor test）
     /// 后续的绘制操作将被限制在此矩形内
     /// 注意：x, y, w, h 使用逻辑像素，Y 轴从顶部向下
     pub fn push_clip(&mut self, x: f32, y: f32, w: f32, h: f32) {
+        // 先把已排队的几何提交掉：批量顶点在 end_frame 才统一绘制，
+        // 那时 clip_stack 已清空，纯色矩形会完全不受裁剪。在 clip 边界处
+        // flush，保证边界前的图元用旧 scissor、边界内的图元用新 scissor。
+        self.flush_batch();
         let physical_x = (x * self.scale_factor) as i32;
         let physical_y = (y * self.scale_factor) as i32;
         let physical_w = (w * self.scale_factor) as i32;
@@ -444,6 +486,8 @@ impl Renderer {
 
     /// 弹出上一个裁剪矩形，恢复到父级裁剪区域
     pub fn pop_clip(&mut self) {
+        // 提交裁剪区内的几何，再恢复父级 scissor
+        self.flush_batch();
         self.clip_stack.pop();
         if let Some(&(x, y, w, h)) = self.clip_stack.last() {
             unsafe {
@@ -460,8 +504,6 @@ impl Renderer {
             }
         }
     }
-
-
 
     /// 刷新当前 batch 顶点缓冲，立即提交 GPU 绘制。
     /// 在切换到 SDF/图片等独立绘制前调用，保证 z-order 正确。
@@ -545,11 +587,8 @@ impl Renderer {
             );
             self.gl.bind_vertex_array(Some(self.sdf_vao));
             self.gl.bind_buffer(ARRAY_BUFFER, Some(self.sdf_vbo));
-            self.gl.buffer_data_u8_slice(
-                ARRAY_BUFFER,
-                bytemuck::cast_slice(&quad),
-                DYNAMIC_DRAW,
-            );
+            self.gl
+                .buffer_data_u8_slice(ARRAY_BUFFER, bytemuck::cast_slice(&quad), DYNAMIC_DRAW);
             self.gl.draw_arrays(TRIANGLES, 0, 6);
             self.gl.bind_vertex_array(None);
         }
@@ -631,11 +670,8 @@ impl Renderer {
             );
             self.gl.bind_vertex_array(Some(self.sdf_vao));
             self.gl.bind_buffer(ARRAY_BUFFER, Some(self.sdf_vbo));
-            self.gl.buffer_data_u8_slice(
-                ARRAY_BUFFER,
-                bytemuck::cast_slice(&quad),
-                DYNAMIC_DRAW,
-            );
+            self.gl
+                .buffer_data_u8_slice(ARRAY_BUFFER, bytemuck::cast_slice(&quad), DYNAMIC_DRAW);
             self.gl.draw_arrays(TRIANGLES, 0, 6);
             self.gl.bind_vertex_array(None);
         }
@@ -718,11 +754,8 @@ impl Renderer {
             );
             self.gl.bind_vertex_array(Some(self.sdf_vao));
             self.gl.bind_buffer(ARRAY_BUFFER, Some(self.sdf_vbo));
-            self.gl.buffer_data_u8_slice(
-                ARRAY_BUFFER,
-                bytemuck::cast_slice(&quad),
-                DYNAMIC_DRAW,
-            );
+            self.gl
+                .buffer_data_u8_slice(ARRAY_BUFFER, bytemuck::cast_slice(&quad), DYNAMIC_DRAW);
             self.gl.draw_arrays(TRIANGLES, 0, 6);
             self.gl.bind_vertex_array(None);
         }
@@ -863,10 +896,13 @@ impl Renderer {
                     self.gl
                         .tex_parameter_i32(TEXTURE_2D, TEXTURE_WRAP_T, CLAMP_TO_EDGE as i32);
                     self.gl.bind_texture(TEXTURE_2D, None);
-                    self.image_textures.insert(hash, CachedImageTexture {
-                        texture: tex,
-                        last_used: Instant::now(),
-                    });
+                    self.image_textures.insert(
+                        hash,
+                        CachedImageTexture {
+                            texture: tex,
+                            last_used: Instant::now(),
+                        },
+                    );
                     tex
                 }
             };
@@ -1143,7 +1179,9 @@ impl Renderer {
         }
 
         let (w, h) = self.resolution;
-        let grid_color = crate::framework::qingcheng::neutral::C700.with_alpha(0.15).to_array();
+        let grid_color = crate::framework::qingcheng::neutral::C700
+            .with_alpha(0.15)
+            .to_array();
 
         // 垂直线
         let mut x = grid_size;

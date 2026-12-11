@@ -1,5 +1,5 @@
-use crate::text::{FontStyle, TextStyle as RenderTextStyle};
 use super::Easing;
+use crate::text::{FontStyle, TextStyle as RenderTextStyle};
 
 pub type Color = [f32; 4];
 
@@ -301,13 +301,15 @@ pub struct Style {
     pub transition_duration: f32,
     #[allow(dead_code)]
     pub transition_easing: Easing,
+    /// 为 true 时，render 自动从主题解析颜色（切换主题后无需逐个 update_style）
+    pub use_theme_colors: bool,
 }
 
 impl Default for Style {
     fn default() -> Self {
         use crate::framework::qingcheng;
         Self {
-            background: Rgba::TRANSPARENT,            // 透明：容器默认不画背景，显示父容器背景
+            background: Rgba::TRANSPARENT, // 透明：容器默认不画背景，显示父容器背景
             hover_background: None,
             active_background: None,
             disabled_background: None,
@@ -319,13 +321,14 @@ impl Default for Style {
             focus_border: None,
             focus_background: None,
             focus_ring: None,
-            corner_radius: qingcheng::RADIUS_SM,          // 6px
+            corner_radius: qingcheng::RADIUS_SM, // 6px
             padding: Padding::symmetric(12.0, 8.0),
             margin: Margin::all(0.0),
             text_style: TextStyle::default(),
             opacity: 1.0,
             transition_duration: 0.2,
             transition_easing: Easing::EaseOutQuad,
+            use_theme_colors: false,
         }
     }
 }
@@ -333,6 +336,13 @@ impl Default for Style {
 impl Style {
     pub fn background(mut self, color: Rgba) -> Self {
         self.background = color;
+        self
+    }
+
+    /// 标记此样式为「主题自动」：render 时从当前主题解析颜色，
+    /// 切换主题后无需逐个 update_style。
+    pub fn auto_theme(mut self) -> Self {
+        self.use_theme_colors = true;
         self
     }
 
@@ -439,7 +449,13 @@ impl Style {
 
     /// 获取指定状态下的背景色
     #[allow(dead_code)]
-    pub fn background_for_state(&self, hovered: bool, pressed: bool, enabled: bool, focused: bool) -> Rgba {
+    pub fn background_for_state(
+        &self,
+        hovered: bool,
+        pressed: bool,
+        enabled: bool,
+        focused: bool,
+    ) -> Rgba {
         if !enabled {
             return self.disabled_background.unwrap_or(self.background);
         }
@@ -519,7 +535,12 @@ pub mod presets {
             .foreground(Rgba::WHITE)
             .corner_radius(qingcheng::RADIUS_MD)
             .padding(Padding::symmetric(qingcheng::SPACING_MD, 10.0))
-            .shadow(Shadow::new(0.0, 2.0, 8.0, qingcheng::semantic::ERROR.with_alpha(0.25)))
+            .shadow(Shadow::new(
+                0.0,
+                2.0,
+                8.0,
+                qingcheng::semantic::ERROR.with_alpha(0.25),
+            ))
     }
 
     pub fn success() -> Style {
@@ -1075,13 +1096,25 @@ mod tests {
             .active_background(Rgba::new(0.4, 0.4, 0.4, 1.0));
 
         // 默认状态
-        assert_eq!(style.background_for_state(false, false, true, false), Rgba::new(0.5, 0.5, 0.5, 1.0));
+        assert_eq!(
+            style.background_for_state(false, false, true, false),
+            Rgba::new(0.5, 0.5, 0.5, 1.0)
+        );
         // 悬停
-        assert_eq!(style.background_for_state(true, false, true, false), Rgba::new(0.6, 0.6, 0.6, 1.0));
+        assert_eq!(
+            style.background_for_state(true, false, true, false),
+            Rgba::new(0.6, 0.6, 0.6, 1.0)
+        );
         // 按下
-        assert_eq!(style.background_for_state(false, true, true, false), Rgba::new(0.4, 0.4, 0.4, 1.0));
+        assert_eq!(
+            style.background_for_state(false, true, true, false),
+            Rgba::new(0.4, 0.4, 0.4, 1.0)
+        );
         // 禁用（fallback 到 background）
-        assert_eq!(style.background_for_state(true, false, false, false), Rgba::new(0.5, 0.5, 0.5, 1.0));
+        assert_eq!(
+            style.background_for_state(true, false, false, false),
+            Rgba::new(0.5, 0.5, 0.5, 1.0)
+        );
     }
 
     #[test]

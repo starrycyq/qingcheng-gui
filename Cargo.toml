@@ -2,10 +2,10 @@
 name = "qingcheng-gui"
 version = "0.1.0"
 edition = "2024"
-authors = ["QingCheng Team <qingcheng@example.com>"]
+authors = ["starrycyq <starrycyq@users.noreply.github.com>"]
 description = "清诚 GUI - 一个轻量、高性能的 Rust GUI 框架"
 license = "MIT OR Apache-2.0"
-repository = "https://github.com/qingcheng/qingcheng-gui"
+repository = "https://github.com/starrycyq/qingcheng-gui"
 keywords = ["gui", "ui", "graphics", "opengl", "rust"]
 categories = ["gui", "rendering"]
 rust-version = "1.88"

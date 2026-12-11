@@ -23,9 +23,7 @@
 //! - 事件：MouseDown 按 y 定位行，冒泡转发给该行（行内控件正常响应）
 //! - update：转发广播事件（键盘/IME 到达行内 Input）
 
-use crate::framework::{
-    Action, Component, ComponentBase, Event, Layout, Rect, Rgba, Size, Style,
-};
+use crate::framework::{Action, Component, ComponentBase, Event, Layout, Rect, Rgba, Size, Style};
 use crate::renderer::Renderer;
 
 /// 动态垂直列表容器
@@ -102,6 +100,11 @@ impl Component for ListView {
     fn update_absolute_rect(&mut self, parent_x: f32, parent_y: f32) {
         self.base.rect.x = parent_x + self.base.relative_rect.x;
         self.base.rect.y = parent_y + self.base.relative_rect.y;
+        // 子行必须跟着移动，否则列表在滚动容器里滚动后行停在旧位置，
+        // 视觉行与可点行完全错位。
+        for child in self.children.iter_mut() {
+            child.update_absolute_rect(self.base.rect.x, self.base.rect.y);
+        }
     }
     fn style(&self) -> &Style {
         &self.base.style
@@ -121,7 +124,11 @@ impl Component for ListView {
         Size::new(0.0, self.children.len() as f32 * self.row_height)
     }
     fn update(&mut self, dt: f32, events: &[Event]) -> Vec<Action> {
-        // 广播事件（键盘/IME）转发给所有行
+        // 冒泡分发时子行已通过 handle_event_bubbling 处理过事件；
+        // 这里再转发一次会造成一次点击触发两次（按钮回调执行两遍）。
+        if self.base.in_bubble {
+            return Vec::new();
+        }
         let mut actions = Vec::new();
         for child in self.children.iter_mut() {
             actions.extend(child.update(dt, events));
@@ -145,23 +152,6 @@ impl Component for ListView {
     fn on_children_changed(&mut self) {
         self.apply_layout();
     }
-
-    /// 鼠标事件：按 y 定位行，冒泡转发
-    fn handle_event(&mut self, event: &Event) -> crate::framework::EventResult {
-        use crate::framework::EventResult;
-        let Event::MouseDown { x, y, .. } = event else {
-            return EventResult::none();
-        };
-        let rect = self.base.rect;
-        if !rect.contains(*x, *y) {
-            return EventResult::none();
-        }
-        let i = ((y - rect.y) / self.row_height).floor() as usize;
-        if let Some(child) = self.children.get_mut(i) {
-            return child.handle_event_bubbling(event);
-        }
-        EventResult::none()
-    }
 }
 
 #[cfg(test)]
@@ -181,7 +171,8 @@ mod tests {
         list.set_rect(Rect::new(10.0, 20.0, 300.0, 400.0));
 
         // 行堆叠：r0 在 y=20，r1 在 y=68
-        let rows = list.children().unwrap(); assert_eq!(rows[0].rect().y, 20.0);
+        let rows = list.children().unwrap();
+        assert_eq!(rows[0].rect().y, 20.0);
         assert_eq!(rows[1].rect().y, 68.0);
         assert_eq!(rows[0].rect().h, 48.0);
     }
@@ -197,4 +188,3 @@ mod tests {
         assert_eq!(hint.height, 132.0); // 3 × 44
     }
 }
-

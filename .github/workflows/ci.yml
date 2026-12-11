@@ -23,16 +23,16 @@ jobs:
         uses: Swatinem/rust-cache@v2
 
       - name: Check
-        run: cargo check
+        run: cargo check --workspace
 
       - name: Test (unit + doc)
-        run: cargo test
+        run: cargo test --workspace
 
       - name: Build examples (真实应用 API 兼容性)
         run: cargo build --examples
 
   lint:
-    name: Clippy
+    name: Clippy + fmt
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -40,10 +40,13 @@ jobs:
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
         with:
-          components: clippy
+          components: clippy, rustfmt
 
       - name: Cache cargo
         uses: Swatinem/rust-cache@v2
 
-      - name: Clippy
-        run: cargo clippy -- -D warnings
+      - name: Format
+        run: cargo fmt --all -- --check
+
+      - name: Clippy (workspace: lib + tests + examples)
+        run: cargo clippy --workspace --all-targets -- -D warnings

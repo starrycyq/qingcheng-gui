@@ -20,6 +20,7 @@
         "with_icon(icon: &str)",
         "with_rect(x: f32, y: f32, w: f32, h: f32)",
         "with_ripple(enable: bool)",
+        "with_size(w: f32, h: f32)",
         "with_style(style: Style)"
       ],
       "category": "基础",
@@ -36,7 +37,8 @@
       "builders": [
         "checked(checked: bool)",
         "on_toggle(f: F)",
-        "with_rect(x: f32, y: f32, w: f32, h: f32)"
+        "with_rect(x: f32, y: f32, w: f32, h: f32)",
+        "with_size(w: f32, h: f32)"
       ],
       "category": "基础",
       "default_size": "自适应",
@@ -74,7 +76,8 @@
         "with_close_on_click_outside(close: bool)",
         "with_modal(modal: bool)",
         "with_show_close_button(show: bool)",
-        "with_type(dialog_type: DialogType)"
+        "with_type(dialog_type: DialogType)",
+        "with_window_size(width: f32, height: f32)"
       ],
       "category": "反馈",
       "default_size": "模态居中",
@@ -90,7 +93,8 @@
     {
       "builders": [
         "with_fit(fit: ImageFit)",
-        "with_rect(x: f32, y: f32, w: f32, h: f32)"
+        "with_rect(x: f32, y: f32, w: f32, h: f32)",
+        "with_size(w: f32, h: f32)"
       ],
       "category": "媒体",
       "default_size": "需显式 with_rect",
@@ -106,6 +110,7 @@
         "on_submit(callback: F)",
         "value()",
         "with_rect(x: f32, y: f32, w: f32, h: f32)",
+        "with_size(w: f32, h: f32)",
         "with_value(value: &str)"
       ],
       "category": "基础",
@@ -122,11 +127,13 @@
     {
       "builders": [
         "with_decoration(decoration: TextDecoration)",
+        "with_font_style(style: crate::text::FontStyle)",
         "with_foreground(color: Rgba)",
         "with_line_height(line_height: f32)",
         "with_max_lines(max_lines: usize)",
         "with_overflow(overflow: TextOverflow)",
         "with_rect(x: f32, y: f32, w: f32, h: f32)",
+        "with_size(w: f32, h: f32)",
         "with_style(style: Style)",
         "with_text_align(align: TextAlign)",
         "with_text_shadow(color: [f32; 4])",
@@ -135,14 +142,37 @@
       "category": "基础",
       "default_size": "自适应文本",
       "events": [],
-      "example": "let label = Label::new(\"title\", \"标题\").with_text_size(24.0).with_foreground(qingcheng::light::TEXT_PRIMARY);",
+      "example": "let label = Label::new(\"title\", \"标题\").with_text_size(24.0).with_foreground(Rgba::WHITE);",
       "name": "Label",
       "new_signature": "Label::new(id: &str, text: &str)",
       "note": "支持多行、省略号、对齐。文本测量自动缓存"
     },
     {
       "builders": [
-        "with_rect(x: f32, y: f32, w: f32, h: f32)"
+        "with_row_height(h: f32)"
+      ],
+      "category": "其他",
+      "default_size": "自适应",
+      "events": [],
+      "example": "",
+      "name": "ListView",
+      "new_signature": "ListView::new(id: &str)",
+      "note": ""
+    },
+    {
+      "builders": [],
+      "category": "其他",
+      "default_size": "自适应",
+      "events": [],
+      "example": "",
+      "name": "NavigationView",
+      "new_signature": "NavigationView::new(id: &str)",
+      "note": ""
+    },
+    {
+      "builders": [
+        "with_rect(x: f32, y: f32, w: f32, h: f32)",
+        "with_size(w: f32, h: f32)"
       ],
       "category": "容器",
       "default_size": "需显式 with_rect",
@@ -157,7 +187,8 @@
         "on_change(callback: F)",
         "with_options(options: Vec<SelectOption>)",
         "with_rect(x: f32, y: f32, w: f32, h: f32)",
-        "with_selected(index: usize)"
+        "with_selected(index: usize)",
+        "with_size(w: f32, h: f32)"
       ],
       "category": "基础",
       "default_size": "200x36",
@@ -174,7 +205,8 @@
         "on_change(f: F)",
         "range(min: f32, max: f32)",
         "value(value: f32)",
-        "with_rect(x: f32, y: f32, w: f32, h: f32)"
+        "with_rect(x: f32, y: f32, w: f32, h: f32)",
+        "with_size(w: f32, h: f32)"
       ],
       "category": "基础",
       "default_size": "200x36",
@@ -188,11 +220,28 @@
     },
     {
       "builders": [
+        "with_cell_foreground(color: Rgba)",
+        "with_rect(x: f32, y: f32, w: f32, h: f32)",
+        "with_row_height(h: f32)",
+        "with_rows(rows: Vec<Vec<&str>>)",
+        "with_size(w: f32, h: f32)"
+      ],
+      "category": "其他",
+      "default_size": "自适应",
+      "events": [],
+      "example": "",
+      "name": "Table",
+      "new_signature": "Table::new(id: &str, headers: Vec<&str>)",
+      "note": ""
+    },
+    {
+      "builders": [
         "add_child(child: Box<dyn Component>)",
         "on_change(callback: F)",
         "with_active(index: usize)",
         "with_position(position: TabsPosition)",
         "with_rect(x: f32, y: f32, w: f32, h: f32)",
+        "with_size(w: f32, h: f32)",
         "with_tabs(tabs: Vec<TabItem>)",
         "with_type(tabs_type: TabsType)"
       ],
@@ -205,6 +254,22 @@
       "name": "Tabs",
       "new_signature": "Tabs::new(id: &str)",
       "note": "with_tabs 定义标签栏（TabItem 只有 id + label），内容面板通过 add_child 按顺序挂载（与 TabItem 顺序一一对应）。TabsPosition: Top/Left/Right/Bottom。TabsType: Line/Card/Pill/Button"
+    },
+    {
+      "builders": [
+        "on_change(f: F)",
+        "with_rect(x: f32, y: f32, w: f32, h: f32)",
+        "with_size(w: f32, h: f32)"
+      ],
+      "category": "其他",
+      "default_size": "自适应",
+      "events": [
+        "on_change"
+      ],
+      "example": "",
+      "name": "TextEditor",
+      "new_signature": "TextEditor::new(id: &str, text: &str)",
+      "note": ""
     },
     {
       "builders": [

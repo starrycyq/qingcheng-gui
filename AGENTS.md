@@ -12,12 +12,32 @@
 
 ### 1. App 是入口
 ```rust
-let mut app = App::new("标题", 800, 600);
-app.run(|root: &mut Container, toast: &mut ToastManager, dialog: &mut DialogManager| {
+let app = App::new("标题", 800, 600);
+app.run(|root: &mut Container, toast: &mut ToastManager, dialog: &mut DialogManager, toast_req| {
     // 在这里构建 UI，root 是根容器
+    // toast / dialog / toast_req 是运行时句柄，当前只在构建阶段传入
 });
 ```
 `app.run` 的闭包只在初始化时调用一次，用来构建组件树。组件状态通过 `update` 方法在事件循环中更新，不要在闭包外持有组件引用。
+
+**运行期改界面用 `AppHandle`**（闭包是 `FnOnce`，回调是 `'static`，都拿不到 `&mut` 组件树）：
+
+```rust
+let app = App::new("计数器", 480, 240);
+let ui = app.handle();                    // 必须在 run 之前取，可克隆、可跨线程
+app.run(move |root, _toast, _dialog, _toast_req| {
+    let ui_click = ui.clone();
+    let btn = Button::new("inc", "+1")
+        .with_rect(20.0, 20.0, 120.0, 40.0)
+        .on_click(move || ui_click.set_text("count", "已点击"));
+    root.add_child(Box::new(btn));
+    root.add_child(Box::new(Label::new("count", "0").with_rect(20.0, 80.0, 120.0, 30.0)));
+});
+```
+
+常用方法：`set_text` / `set_value` / `update_style` / `set_visible` / `set_enabled` / `set_rect` /
+`add_child` / `remove_child` / `scroll_to_child` / `set_theme` / `toast` / `show_dialog` / `request_redraw` / `quit`。
+所有调用只排队，框架下一帧统一应用；后台线程调用会自动唤醒事件循环。
 
 ### 2. 组件统一构造范式（关键！所有组件都这样）
 ```rust
@@ -26,7 +46,7 @@ let btn = Button::new("id", "文本")          // 1. new(id, ...) 必传唯一 i
     .on_click(|| { /* 回调 */ });             // 3. 链式 builder 设置属性
 root.add_child(Box::new(btn));                // 4. 装进 Box 加到父容器
 ```
-**13 个组件全部遵循 `new(id, ...) → with_*() → add_child(Box::new())` 范式。** 记住这一条，组件 API 不用背。
+**17 个组件全部遵循 `new(id, ...) → with_*() → add_child(Box::new())` 范式。** 记住这一条，组件 API 不用背。
 
 ### 3. 样式用 Style builder + 预设
 ```rust
@@ -172,7 +192,7 @@ root.add_child(Box::new(btn));
 ```
 
 ### 坑 2：`id` 不唯一
-所有组件的 `id` 必须全局唯一，否则事件分发和 `find_by_id` 会错乱。
+所有组件的 `id` 必须全局唯一，否则事件分发和 `find_component` 会错乱。
 用语义化前缀：`"login-btn"`、`"email-input"`，不要用 `"button1"`。
 
 ### 坑 3：回调捕获了引用
@@ -213,25 +233,28 @@ fn main() {
 }
 ```
 
-## 15 个组件速查
+## 17 个组件速查
 
 | 组件 | new 签名 | 常用 builder |
 |------|----------|-------------|
 | Button | `new(id, text)` | `with_rect`, `with_size`, `on_click`, `with_disabled`, `with_icon` |
 | Label | `new(id, text)` | `with_rect`, `with_size`, `with_text_size`, `with_foreground`, `with_font_style`, `with_overflow`（Wrap 自动断行） |
-| Input | `new(id, placeholder)` | `with_rect`, `with_value`, `on_change`, `on_submit` |
+| AppHandle | `app.handle()` | `set_text`, `set_value`, `update_style`, `set_visible`, `set_enabled`, `add_child`, `remove_child`, `remove_descendant`（递归删）, `scroll_to_child`, `set_theme`, `toast`, `show_dialog`, `request_redraw`, `quit` |
+| Input | `new(id, placeholder)` | `with_rect`, `with_value`, `on_change`, `on_submit`（方向键/Home/End/Delete/点击定位/选区/Ctrl+A/C/V/X） |
 | Checkbox | `new(id, label)` | `with_rect`, `on_toggle`, `checked` |
 | Slider | `new(id)` | `with_rect`, `range`, `value`, `on_change` |
 | Select | `new(id, placeholder)` | `with_rect`, `with_options`, `on_change` |
 | Container | `new(id)` | `with_rect`, `with_layout`, `clickable`, `on_click`, `add_child` |
-| ScrollContainer | `new(id)` | `with_rect`, `add_child` |
+| ScrollContainer | `new(id)` | `with_rect`, `with_layout`, `add_child` |
 | Table | `new(id, headers)` | `with_rows`, `with_row_height`, `with_cell_foreground`（套 ScrollContainer 滚动） |
-| TextEditor | `new(id, text)` | `with_size`, `set_text`（多行编辑/选区/IME） |
+| TextEditor | `new(id, text)` | `with_size`, `set_text`, `undo`/`redo`/`can_undo`/`can_redo`, `preedit`（多行编辑/选区/IME，Ctrl+Z 撤销、Ctrl+Shift+Z / Ctrl+Y 重做） |
 | Tabs | `new(id)` | `with_tabs`, `with_position`, `with_type`, `add_child` |
-| Dialog | `new(id, title, message)` | `with_type`, `add_button` |
+| Dialog | `new(id, title, message)` | `with_type`, `with_buttons`（`DialogButton::new(label, action)`）、`with_modal`（默认模态，会拦截鼠标/键盘/IME） |
 | Toast | `new(id, message, type)` | 用 ToastManager.show() 管理 |
 | Badge | `new(id, text)` | `with_variant`, `with_shape` |
 | Image | `from_file(path)` / `from_bytes(data, name)` | `with_fit`, `with_rect` |
+| ListView | `new(id)` | `with_row_height`, `add_row`（行高固定，配合 ScrollContainer 滚动） |
+| NavigationView | `new(id)` | `add_page`, `select_page`, `active_index` |
 
 ## 预设样式速查
 
@@ -268,6 +291,14 @@ qc verify src/main.rs         # 编译检查
 **省 token 原则**：先 `list` 扫全貌，再 `explain` 深入单项，最后才 `example`/`recipe` 拿完整代码。
 **写页面优先查 recipe**：recipe 比 example 多了设计原则（间距节奏、内容分组、反模式），抄 recipe 出来的 UI 更好看。
 
+## 测试
+
+- `cargo test --workspace`：279 单元 + `tests/event_paths.rs`（13 端到端）+ `tests/smoke.rs`（4 全 API 冒烟）+ 文档测试
+- 冒烟测试 `tests/smoke.rs`：17 个组件全部构造器接满 + 全事件变体电池（含修饰键组合），断言不崩溃；改 API 后先跑它，编译期就能暴露签名/字段变化
+- 视觉验证只能靠 examples（`showcase` / `dashboard_demo` / `feature_test` / `todo_app` / `workbench`）+ 帧缓冲导出，CI 覆盖不了
+- 示例应用 `examples/todo_app.rs`：待办清单（增删改查 + 优先级标签 + 勾选完成 + 本地持久化），演示 `AppHandle` 运行期增删行、`ScrollContainer` 滚动、`Arc<Mutex>` 跨帧状态
+- 示例应用 `examples/workbench.rs`：个人工作台（左侧导航 + 多页面切换 + 概览统计 + 待办清单 + 笔记编辑 + 设置页暗色切换），演示 `set_visible` 页面切换、`apply_theme` 全量样式更新、`TextEditor` 多行编辑
+
 ## 不要做的事
 
 - 不要写 HTML/CSS/JS，这是 Rust 原生 GUI
@@ -277,10 +308,14 @@ qc verify src/main.rs         # 编译检查
 - 不要在回调里捕获非 `'static` 引用
 - 不要自己实现 `Component` trait 除非真要做新组件（先用 Container 组合）
 
-## 需要更多细节时
+## 第六轮：API 毛刺修复（实测暴露后修）
 
-- 架构：`docs/ARCHITECTURE.md`
-- 组件 API 全量：`docs/COMPONENT_GUIDE.md` 或 `qc explain <name>`
-- 渲染管线：README「渲染管线」章节
+- **Flex/Stack/Grid 布局跳过隐藏子组件**：`set_visible(false)` 的子组件不再占布局空间，页面切换不抖
+- **`remove_descendant`**：递归删除后代组件，不用管在树的哪一层（`remove_child` 只查直接子组件）
+- **`Label::new` 接受 `String`**：`format!` 出来的直接传，不用先绑变量
+- **`ScrollContainer::with_layout`**：跟其他组件链式风格一致
+- **`Style::auto_theme()` + `resolve_colors`**：样式标记为「主题自动」后，render 时从当前主题解析颜色，切换主题后无需逐个 `update_style`
+- **Select 点击产出 `RequestFocus`**：否则 `handle_mouse_click` 调 `clear_focus` 会把下拉框收起
+- **Container `hit_test` 递归检查子组件**：容器高度为 0 时子组件在 rect 外，点击命不中
 
 > AI生成

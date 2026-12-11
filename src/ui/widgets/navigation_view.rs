@@ -8,8 +8,8 @@
 //! use qingcheng_gui::prelude::*;
 //!
 //! let mut nav = NavigationView::new("main_nav");
-//! nav.add_page(Box::new(page_todo));
-//! nav.add_page(Box::new(page_remind));
+//! nav.add_page(Box::new(Container::new("page_todo")));
+//! nav.add_page(Box::new(Container::new("page_remind")));
 //! // 侧边栏点击时：
 //! nav.select_page(1);
 //! ```
@@ -24,9 +24,7 @@
 //! `nav.select_page(*index.lock().unwrap())`；页面内部控件的事件由
 //! NavigationView 的 handle_event/update 转发给激活页（已内置）。
 
-use crate::framework::{
-    Action, Component, ComponentBase, Event, Layout, Rect, Size, Style,
-};
+use crate::framework::{Action, Component, ComponentBase, Event, Layout, Rect, Size, Style};
 use crate::renderer::Renderer;
 
 /// 页面切换容器
@@ -54,9 +52,9 @@ impl NavigationView {
 
     /// 切换到指定页（侧边栏点击回调里调用）
     pub fn select_page(&mut self, index: usize) {
-        if index < self.pages.len() && index != self.active {
+        if index < self.pages.len() {
+            // 同页也要校正 rect：初始 select_page(0) 时页面往往还没拿到尺寸
             self.active = index;
-            // 新激活页补上 rect（页面从未挂到父容器，rect 需初始化）
             if let Some(page) = self.pages.get_mut(self.active) {
                 page.set_rect(self.base.rect);
             }
@@ -92,6 +90,10 @@ impl Component for NavigationView {
     fn update_absolute_rect(&mut self, parent_x: f32, parent_y: f32) {
         self.base.rect.x = parent_x + self.base.relative_rect.x;
         self.base.rect.y = parent_y + self.base.relative_rect.y;
+        // 页面 rect 由 NavigationView 管理，必须跟随移动，否则滚动后页面错位
+        if let Some(page) = self.pages.get_mut(self.active) {
+            page.update_absolute_rect(self.base.rect.x, self.base.rect.y);
+        }
     }
     fn style(&self) -> &Style {
         &self.base.style
@@ -109,6 +111,10 @@ impl Component for NavigationView {
         Size::new(0.0, 0.0)
     }
     fn update(&mut self, dt: f32, events: &[Event]) -> Vec<Action> {
+        // 冒泡分发时激活页已通过 handle_event_bubbling 处理过事件
+        if self.base.in_bubble {
+            return Vec::new();
+        }
         // 只更新激活页（事件/动画路由）
         if let Some(page) = self.pages.get_mut(self.active) {
             page.update(dt, events)
@@ -121,12 +127,25 @@ impl Component for NavigationView {
             page.render(renderer);
         }
     }
-    fn handle_event(&mut self, event: &Event) -> crate::framework::EventResult {
-        // 鼠标事件转发给激活页（冒泡）
+
+    fn handle_event_bubbling(&mut self, event: &Event) -> crate::framework::EventResult {
+        // 页面不在 children 里，默认冒泡进不去，必须显式转发给激活页。
+        // 之前同时实现 handle_event + update 转发，导致页面收到两遍事件。
         if let Some(page) = self.pages.get_mut(self.active) {
-            return page.handle_event_bubbling(event);
+            if page.is_visible() && page.hit_test_for_event(event) {
+                return page.handle_event_bubbling(event);
+            }
         }
         crate::framework::EventResult::none()
+    }
+
+    fn children(&self) -> Option<&[Box<dyn Component>]> {
+        // 只暴露激活页：主题传播/动画检测/find 能找到页面内部
+        if self.active < self.pages.len() {
+            Some(std::slice::from_ref(&self.pages[self.active]))
+        } else {
+            Some(&[])
+        }
     }
 }
 

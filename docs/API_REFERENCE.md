@@ -1,672 +1,440 @@
-# GUI Framework API 参考文档
+# 清诚 GUI API 参考
 
-## 概述
-
-这是一个基于 OpenGL 的 Rust GUI 框架，采用清诚（Qingcheng）设计系统，提供高性能、现代化的用户界面组件。
-
----
+> 本文按**源码当前实现**整理，覆盖 `qingcheng-gui` 的公开 API。
+> 与代码不一致时以源码为准；组件清单可由 `cargo run -p qingcheng-cli --bin gen-manifest` 重新生成到 `docs/api-manifest.json`。
 
 ## 目录
 
-1. [核心类型与结构](#核心类型与结构)
-2. [组件系统](#组件系统)
-3. [样式系统](#样式系统)
-4. [文本渲染](#文本渲染)
-5. [布局系统](#布局系统)
-6. [动画系统](#动画系统)
+1. [快速上手](#快速上手)
+2. [crate 结构](#crate-结构)
+3. [几何与布局](#几何与布局)
+4. [颜色与样式](#颜色与样式)
+5. [组件系统](#组件系统)
+6. [内置组件（17 个）](#内置组件17-个)
 7. [事件系统](#事件系统)
-8. [渲染器](#渲染器)
+8. [动画](#动画)
+9. [文本](#文本)
+10. [渲染器](#渲染器)
+11. [应用层](#应用层)
+12. [运行时更新：AppHandle](#运行时更新apphandle)
+13. [辅助模块](#辅助模块)
+14. [常见陷阱](#常见陷阱)
 
 ---
 
-## 核心类型与结构
+## 快速上手
+
+```rust
+use qingcheng_gui::prelude::*;
+use qingcheng_gui::presets::*;
+
+fn main() {
+    let app = App::new("我的应用", 800, 600);
+    let ui = app.handle();      // 可选：拿运行时句柄（必须在 run 之前）
+
+    app.run(move |root: &mut Container, toast: &mut ToastManager, _dialog: &mut DialogManager, _toast_req| {
+        root.base.layout = Layout::flex_col().gap(12.0).align(Align::Stretch);
+
+        let mut btn = Button::new("save", "保存");
+        btn.base.style = qingcheng_flame();
+        root.add_child(Box::new(btn));
+
+        toast.show_success("界面已就绪");
+    });
+}
+```
+
+- `App::run` 的闭包**只在初始化时执行一次**，签名固定为
+  `FnOnce(&mut Container, &mut ToastManager, &mut DialogManager, &Arc<Mutex<Option<(String, ToastType)>>>)`。
+- 运行期改界面用 [`AppHandle`](#运行时更新apphandle)，不要试图在闭包外持有组件引用。
+
+---
+
+## crate 结构
+
+| 模块 | 内容 |
+|------|------|
+| `framework` | `Component` trait、`ComponentBase`、`ComponentTree`、`Rect/Size/Padding/Margin`、`Style/Rgba/Border/Shadow`、`Layout/LayoutEngine`、`Event/Action`、`Animation/Easing`、`qingcheng` 色板 |
+| `ui::widgets` | 17 个内置组件 + `ToastManager`、`DialogManager` |
+| `renderer` | `Renderer`（OpenGL 绘制）、`FrameStats` |
+| `text` | `TextRenderer`、`FontFamily`、`FontStyle`、`TextStyle`、`TextSpan`、`find_system_font` |
+| `app` | `App`、`WindowConfig`、`request_toast`、`UserEvent` |
+| `app_handle` | `AppHandle`、`DialogRequest` |
+| `child_ops` | `request_add_child`、`request_remove_child`（运行时增删子组件） |
+| `clipboard` / `file_dialog` / `i18n` | 剪贴板、文件对话框、简单国际化 |
+| `prelude` | 上表常用类型的统一导出 |
+
+---
+
+## 几何与布局
 
 ### Rect
 
-矩形区域定义，用于组件的位置和大小。
-
 ```rust
-pub struct Rect {
-    pub x: f32,  // 左上角 X 坐标
-    pub y: f32,  // 左上角 Y 坐标
-    pub w: f32,  // 宽度
-    pub h: f32,  // 高度
-}
+pub struct Rect { pub x: f32, pub y: f32, pub w: f32, pub h: f32 }
+
+Rect::new(x, y, w, h) -> Rect
+rect.contains(px: f32, py: f32) -> bool
 ```
 
-**方法：**
-- `new(x, y, w, h) -> Rect` - 创建新矩形
-- `contains(x, y) -> bool` - 检查点是否在矩形内
-- `center() -> (f32, f32)` - 获取中心点坐标
-- `intersects(other: &Rect) -> bool` - 检查是否与另一个矩形相交
+坐标原点在窗口**左上角**，单位是逻辑像素（已除以 DPI 缩放）。
 
-### Padding
-
-内边距定义。
+### Size
 
 ```rust
-pub struct Padding {
-    pub left: f32,
-    pub right: f32,
-    pub top: f32,
-    pub bottom: f32,
-}
+pub struct Size { pub width: f32, pub height: f32 }
+Size::new(width, height) -> Size
 ```
 
-**方法：**
-- `new(left, right, top, bottom) -> Padding` - 创建新内边距
-- `uniform(value: f32) -> Padding` - 创建统一内边距
-- `horizontal(value: f32) -> Padding` - 创建水平内边距
-- `vertical(value: f32) -> Padding` - 创建垂直内边距
+`size_hint()` 返回 `Size`：**某一维为 0 表示「由父容器决定」**（flex 下拉伸填满），非 0 才是固定值。
+
+### Padding / Margin
+
+```rust
+pub struct Padding { pub left: f32, pub right: f32, pub top: f32, pub bottom: f32 }
+Padding::all(v) / Padding::symmetric(h, v) / Padding::new(left, right, top, bottom)
+
+pub struct Margin { pub left: f32, pub right: f32, pub top: f32, pub bottom: f32 }
+```
+
+### Layout
+
+| 构造 | 说明 |
+|------|------|
+| `Layout::flex_row()` | 主轴水平，`align` 控制垂直对齐，`justify` 控制水平分布 |
+| `Layout::flex_col()` | 主轴垂直，`align` 控制水平对齐，`justify` 控制垂直分布 |
+| `Layout::grid(columns, rows)` | `rows = 0` 时按子组件数量自动推算 |
+| `Layout::stack(align)` | 子组件层叠，按 `align` 对齐 |
+| `Layout::absolute(x, y, w, h)` | 子组件按自身 `relative_rect` 定位 |
+
+链式：`gap(f32)`（Flex 与 Grid 都生效）、`gap_xy(gx, gy)`（仅 Grid）、`align(Align)`、`justify(Justify)`、`wrap(bool)`。
+
+`Direction`：`Horizontal` / `Vertical`；`Align`：`Start` / `Center` / `End` / `Stretch`；`Justify`：`Start` / `Center` / `End` / `SpaceBetween` / `SpaceAround`。
+
+### LayoutEngine
+
+| 方法 | 说明 |
+|------|------|
+| `compute_flex_layout_wrap(direction, align, justify, gap, wrap, container, sizes) -> Vec<Rect>` | 计算 flex 位置 |
+| `compute_stack_layout(align, container, sizes) -> Vec<Rect>` | 计算层叠位置 |
+| `compute_grid_layout(columns, rows, gap_x, gap_y, container, sizes) -> Vec<Rect>` | 计算网格位置 |
+| `distribute_flex_sizes(direction, sizes, available_main, gap)` | 按 0/非 0 规则分配主轴尺寸 |
+
+---
+
+## 颜色与样式
 
 ### Rgba
 
-RGBA 颜色表示。
-
 ```rust
-pub struct Rgba {
-    pub r: f32,  // 红色通道 (0.0 - 1.0)
-    pub g: f32,  // 绿色通道 (0.0 - 1.0)
-    pub b: f32,  // 蓝色通道 (0.0 - 1.0)
-    pub a: f32,  // 透明度 (0.0 - 1.0)
-}
+pub struct Rgba { pub r: f32, pub g: f32, pub b: f32, pub a: f32 }
+
+Rgba::new(r, g, b, a) -> Rgba
+Rgba::from_hex("#FAF9F8") -> Rgba
+rgba.to_array() -> [f32; 4]
+rgba.with_alpha(a) / rgba.darken(amount) / rgba.lighten(amount)
 ```
 
-**方法：**
-- `new(r, g, b, a) -> Rgba` - 创建新颜色
-- `from_u8(r, g, b, a) -> Rgba` - 从 0-255 值创建
-- `from_hex(hex: &str) -> Rgba` - 从十六进制字符串创建
-- `lighten(amount: f32) -> Rgba` - 变亮
-- `darken(amount: f32) -> Rgba` - 变暗
-- `with_alpha(a: f32) -> Rgba` - 修改透明度
-- `to_array() -> [f32; 4]` - 转换为数组
+常量：`Rgba::TRANSPARENT`、`Rgba::WHITE`、`Rgba::BLACK` 等。
+
+### Border / Shadow
+
+```rust
+Border::new(width: f32, color: Rgba) ; Border::none()
+Shadow { color, offset_x, offset_y, blur } ; Shadow::none()
+```
+
+### Style（框架层）
+
+字段：`background`、`hover_background`、`active_background`、`disabled_background`、`foreground`、`border`、`hover_border`、`focus_border`、`shadow`、`hover_shadow`、`corner_radius`、`padding`、`margin`、`text_style`、`opacity`、`focus_ring`、`transition_duration`、`transition_easing`。
+
+链式构建：
+
+```rust
+Style::default()
+    .background(Rgba::WHITE)
+    .foreground(qingcheng::light::TEXT_PRIMARY)
+    .corner_radius(12.0)
+    .padding(Padding::all(16.0))
+    .border(Border::new(1.0, qingcheng::neutral::C200))
+    .shadow(Shadow { color: Rgba::new(0.0, 0.0, 0.0, 0.08), offset_x: 0.0, offset_y: 4.0, blur: 12.0 })
+```
+
+状态色查询：`background_for_state(enabled, hovered, pressed)`、`border_for_state(hovered, focused)`、`shadow_for_state(hovered)`。
+
+主题自动：`Style::default().auto_theme()` 标记后，render 时从当前主题解析颜色（`qingcheng::resolve_colors(&style, theme)`），切换主题后无需逐个 `update_style`。
+
+### 预设（`qingcheng_gui::presets::*`）
+
+| 预设 | 用途 |
+|------|------|
+| `qingcheng_flame()` / `qingcheng_growth()` / `qingcheng_brand()` | 主色按钮（火焰橙 / 生长绿 / 品牌蓝） |
+| `qingcheng_ghost()` | 描边按钮 |
+| `qingcheng_card()` | 卡片容器 |
+| `qingcheng_input()` | 输入框 |
+| `light_surface()` / `light_card()` / `light_input()` / `light_button_primary()` / `light_tag(color)` | 亮色语义样式 |
+| `dark_surface()` / `dark_card()` / `dark_input()` / `dark_button_primary()` … | 暗色语义样式 |
+
+另有一批通用样式：`Style::primary()`、`danger()`、`success()`、`warning()`、`ghost()`、`card()`、`input()`、`tag(color)`。
+
+色板模块：`qingcheng::flame` / `growth` / `semantic` / `neutral::C0~C900`，以及角色化 `qingcheng::light::*`、`qingcheng::dark::*`（`BG_PRIMARY`、`TEXT_PRIMARY`、`TEXT_SECONDARY`、`TEXT_TERTIARY`、`BORDER_DEFAULT` 等）。
 
 ---
 
 ## 组件系统
 
-### Component Trait
+### Component trait
 
-所有 UI 组件的基础 trait。
+| 方法 | 说明 |
+|------|------|
+| `id() -> &str` | 全局唯一 id（事件分发、`find_component` 靠它） |
+| `rect() / set_rect(Rect)` | 绝对矩形；`set_rect` 会触发布局 |
+| `relative_rect() / set_relative_rect(Rect)` | 相对父容器的矩形 |
+| `update_absolute_rect(parent_x, parent_y)` | 父容器位置变化时重算绝对坐标 |
+| `style() / set_style(Style)` | 样式读写（**整份覆盖**） |
+| `layout() / set_layout(Layout)` | 布局读写（对容器有意义） |
+| `size_hint() -> Size` | 布局引擎用它分配尺寸 |
+| `set_text(&str) / set_value(&str)` | 动态改文本/输入值（默认 no-op，文本类组件覆盖） |
+| `update(dt, &[Event]) -> Vec<Action>` | 每帧更新 + 广播事件处理 |
+| `render(&Renderer)` | 绘制 |
+| `handle_event(&Event) -> EventResult` | 单个事件处理 |
+| `handle_event_bubbling(&Event) -> EventResult` | 先分发给子组件，再处理自身（默认实现） |
+| `hit_test((x, y)) -> bool` | 命中测试（默认用 `rect`） |
+| `has_active_animations() -> bool` | 返回 true 时保持 60fps 重绘 |
+| `is_visible() / set_visible(bool)`、`is_enabled() / set_enabled(bool)` | 显示与启用 |
+| `is_focusable() / set_focused(bool)` | Tab 焦点参与/状态（默认 false / no-op） |
+| `children() / children_mut()`、`add_child(Box<dyn Component>)`、`remove_child(id)` | 子组件管理 |
+| `on_children_changed()` | 子组件增删后回调（容器在此重排） |
+| `scroll_to_child(id) -> bool` | 滚动容器专用（默认 false） |
+| `set_viewport_height(f32)` | 传播可见高度（用于裁剪/虚拟列表） |
+| `base_mut() -> &mut ComponentBase` | 访问公共字段 |
 
-```rust
-pub trait Component {
-    fn id(&self) -> &str;
-    fn rect(&self) -> Rect;
-    fn set_rect(&mut self, rect: Rect);
-    fn style(&self) -> &Style;
-    fn set_style(&mut self, style: Style);
-    fn render(&self, renderer: &mut Renderer);
-    fn handle_event(&mut self, event: &Event) -> Vec<Event>;
-    fn children(&self) -> &[Box<dyn Component>];
-    fn children_mut(&mut self) -> &mut [Box<dyn Component>];
-    fn add_child(&mut self, child: Box<dyn Component>);
-    fn remove_child(&mut self, id: &str) -> Option<Box<dyn Component>>;
-    fn find_child(&self, id: &str) -> Option<&dyn Component>;
-    fn find_child_mut(&mut self, id: &str) -> Option<&mut dyn Component>;
-    fn opacity(&self) -> f32;
-    fn set_opacity(&mut self, opacity: f32);
-    fn visible(&self) -> bool;
-    fn set_visible(&mut self, visible: bool);
-    fn enabled(&self) -> bool;
-    fn set_enabled(&mut self, enabled: bool);
-    fn hit_test(&self, pos: (f32, f32)) -> bool;
-}
-```
+配套 trait：`Interactive`（`is_hovered` / `is_pressed` / `is_focused` / `on_hover` / `on_press` / `on_focus` / `on_click`）、`Stateful<T>`（`state` / `set_state` / `on_state_changed`）。
+
+自定义组件可用宏 `impl_component_base!(我的组件 { ... })` 只实现差异方法。
 
 ### ComponentBase
 
-组件的基础实现，包含通用属性和方法。
+字段：`id`、`rect`、`relative_rect`、`size`、`style`、`layout`、`visible`、`enabled`、`theme`、`opacity: Animation`、`scale: Animation`、`viewport_height`、`in_bubble`。
 
-```rust
-pub struct ComponentBase {
-    pub id: String,
-    pub rect: Rect,
-    pub style: Style,
-    pub opacity: f32,
-    pub visible: bool,
-    pub enabled: bool,
-    pub hovered: bool,
-    pub pressed: bool,
-    pub focused: bool,
-}
-```
+方法：`new(id)`、`with_rect`、`with_style`、`with_layout`、`with_size`、`update_animations(dt)`、`effective_opacity()`、`effective_rect()`（含 scale 变换）、`hit_test(pos)`。
+
+### ComponentTree
+
+| 方法 | 说明 |
+|------|------|
+| `new()`、`set_root(Box<dyn Component>)`、`root()` | 根组件 |
+| `update(dt, &[Event]) -> Vec<Action>`、`render(&mut Renderer)` | 整树更新/渲染 |
+| `dispatch_event(&Event) -> Vec<Action>` | 事件分发（命中分发 + 广播） |
+| `find_component(id)`、`find_component_mut(id)` | 按 id 查找 |
+| `focus(id) -> bool`、`focus_next()`、`focus_prev()`、`focused_id()` | 焦点管理（互斥） |
+| `clear_focus() -> bool` | 清除焦点（点空白处时调用） |
+| `focused_ime_rect() -> Option<Rect>` | 当前焦点组件的光标矩形（IME 候选窗定位） |
+| `rebuild_focus_order()`、`refresh_layout()` | 增删组件后重建焦点序/重排 |
+| `resize_root(w, h)`、`perform_layout()` | 根尺寸变更/手动布局 |
+| `propagate_theme(Theme)` | 主题下发 |
+| `has_active_animations()`、`debug_render(renderer, depth)` | 动画检测、调试绘制 |
 
 ---
 
-## 内置组件
+## 内置组件（17 个）
+
+通用约定：`new(...)` 必传唯一 id；`with_rect(x, y, w, h)` / `with_size(w, h)` 设尺寸；样式通过 `base.style` 或 builder 设置。
+`with_rect` 在 flex 父容器下会同步 `base.size`，**宽或高传 0 表示「由布局决定」**。
 
 ### Button
 
-按钮组件。
-
 ```rust
-pub struct Button {
-    base: ComponentBase,
-    text: String,
-    on_click: Option<Box<dyn Fn()>>,
-}
+Button::new(id: &str, text: &str)
+    .with_style(Style) .with_rect(..) .with_size(..)
+    .with_disabled(bool) .with_ripple(bool) .with_icon(&str)
+    .on_click(impl Fn() + 'static)      // 按值消费 self，放在最后
+Button::text() / set_text(String) / set_disabled(bool)
 ```
-
-**构造方法：**
-- `new(id: &str, text: &str) -> Button` - 创建按钮
-
-**链式方法：**
-- `with_rect(x, y, w, h) -> Self` - 设置位置和大小
-- `with_style(style: Style) -> Self` - 设置样式
-- `on_click<F>(callback: F) -> Self` - 设置点击回调
-
-**示例：**
-```rust
-let mut btn = Button::new("my_btn", "点击我")
-    .with_rect(100.0, 100.0, 120.0, 40.0)
-    .on_click(|| println!("按钮被点击！"));
-btn.base.style = framework::style::presets::qingcheng_flame();
-```
+默认尺寸 120×40。`disabled` 时仍参与动画，但不响应交互。
 
 ### Label
 
-文本标签组件。
-
 ```rust
-pub struct Label {
-    base: ComponentBase,
-    text: String,
-}
+Label::new(id: &str, text: &str)
+    .with_foreground(Rgba) .with_text_size(f32) .with_text_align(TextAlign)
+    .with_font_style(text::FontStyle) .with_line_height(f32)
+    .with_max_lines(usize) .with_overflow(TextOverflow)   // Clip / Ellipsis / Wrap
+    .with_decoration(TextDecoration) .with_text_shadow([f32; 4])
+Label::text() / set_text(&str)
 ```
-
-**构造方法：**
-- `new(id: &str, text: &str) -> Label`
-
-**链式方法：**
-- `with_rect(x, y, w, h) -> Self`
-- `with_style(style: Style) -> Self`
+中文截断按字符边界处理，不会 panic。
 
 ### Input
 
-输入框组件。
-
 ```rust
-pub struct Input {
-    base: ComponentBase,
-    value: String,
-    placeholder: String,
-    focused: bool,
-    cursor_position: usize,
-}
+Input::new(id: &str, placeholder: &str)
+    .with_value(&str) .with_rect(..) .with_size(..)
+    .on_change(impl Fn(&str) + 'static) .on_submit(impl Fn(&str) + 'static)
+Input::value() / set_value(&str)
 ```
-
-**构造方法：**
-- `new(id: &str, placeholder: &str) -> Input`
-
-**方法：**
-- `value(&self) -> &str` - 获取当前值
-- `set_value(&mut self, value: &str)` - 设置值
-- `clear(&mut self)` - 清空输入
-
-### Container
-
-容器组件，用于组合其他组件。
-
-```rust
-pub struct Container {
-    base: ComponentBase,
-    children: Vec<Box<dyn Component>>,
-}
-```
-
-**构造方法：**
-- `new(id: &str) -> Container`
+单行输入框。支持中文 IME（`ImeCommit` 通道）、光标闪烁、Tab 聚焦。
+编辑能力：左右方向键、Home/End、Delete、点击定位光标、Shift+方向键 / 拖拽选字、Ctrl+A 全选、Ctrl+C 复制 / Ctrl+X 剪切 / Ctrl+V 粘贴（多行文本里换行/制表统一转空格）、选区高亮。长文本自动横向滚动保证光标可见。
 
 ### Checkbox
 
-复选框组件。
-
 ```rust
-pub struct Checkbox {
-    base: ComponentBase,
-    checked: bool,
-    label: String,
-}
+Checkbox::new(id: &str, label: &str)
+    .checked(bool) .with_rect(..) .with_size(..) .on_toggle(impl Fn(bool) + 'static)
+is_checked() / set_checked(bool)
 ```
-
-**构造方法：**
-- `new(id: &str, label: &str) -> Checkbox`
 
 ### Slider
 
-滑块组件。
-
 ```rust
-pub struct Slider {
-    base: ComponentBase,
-    value: f32,      // 0.0 - 1.0
-    min: f32,
-    max: f32,
-}
+Slider::new(id: &str)
+    .range(min, max) .step(f32) .value(f32) .with_rect(..) .with_size(..)
+    .on_change(impl Fn(f32) + 'static)
+get_value() / set_value(f32)
 ```
-
-**构造方法：**
-- `new(id: &str) -> Slider`
-
-**方法：**
-- `value(&self) -> f32` - 获取当前值
-- `set_value(&mut self, value: f32)` - 设置值
-
-### Badge
-
-徽章/标签组件。
-
-```rust
-pub struct Badge {
-    base: ComponentBase,
-    text: String,
-}
-```
+`range` 收到反序的 min/max 会自动交换。
 
 ### Select
 
-下拉选择框组件。
+```rust
+Select::new(id: &str, placeholder: &str)
+    .with_options(Vec<SelectOption>) .with_selected(usize) .with_rect(..) .with_size(..)
+    .on_change(impl Fn(&str) + 'static)
+selected_value() / selected_label()          // Option<&str>
+SelectOption::new(value: &str, label: &str) ; .disabled()
+```
+下拉展开后支持滚轮、键盘上下移动，选中项自动滚入视野。
+
+### Container
 
 ```rust
-pub struct Select {
-    base: ComponentBase,
-    options: Vec<String>,
-    selected: usize,
-    open: bool,
-}
+Container::new(id: &str)
+    .with_layout(Layout) .with_rect(..) .with_style(Style)
+    .clickable() .on_click(impl Fn() + 'static)
+Container::child(id) / apply_layout()
 ```
+容器是**布局原语**：默认透明背景、无圆角/阴影/内边距。卡片外观用 `qingcheng_card()` 等预设显式赋予。
+
+### ScrollContainer
+
+```rust
+ScrollContainer::new(id: &str)
+    .with_rect(..) .with_size(..) .with_layout(Layout)
+set_content_size(w, h) / auto_content_size() / apply_layout()
+scroll_to(x, y) / scroll_by(dx, dy) / scroll_offset() -> (f32, f32) / scroll_to_bottom()
+scroll_to_child(id) -> bool
+```
+支持滚轮、拖拽滚动条、子组件被裁剪；`auto_content_size()` 遍历子组件算内容高度。Flex/Stack/Grid 布局跳过隐藏子组件。
+
+### ListView
+
+```rust
+ListView::new(id: &str).with_row_height(f32)   // 默认 44
+add_row(Box<dyn Component>) / apply_layout()
+```
+行高统一，`y = i × row_height`；`size_hint` 宽为 0（auto）、高为 `行数 × 行高`。
+运行时增删行走 `request_add_child` / `request_remove_child`，框架自动重放布局。
+
+### NavigationView
+
+```rust
+NavigationView::new(id: &str)
+add_page(Box<dyn Component>) / select_page(usize) / active_index() -> usize
+```
+同一时刻只渲染/更新/分发事件给激活页；页面 rect 由它统一管理。
+页面不在 `children` 里，`find_component` 进不到页面内部。
 
 ### Tabs
 
-标签页组件。
+```rust
+Tabs::new(id: &str)
+    .with_tabs(Vec<TabItem>) .with_type(TabsType) .with_position(TabsPosition)
+    .with_active(usize) .on_change(impl Fn(usize, &str) + 'static)
+add_child(Box<dyn Component>)        // 每个 child 对应一个标签页
+set_active(usize) / active_index() / active_tab_id()
+```
+`TabItem::new(id, label)`（可 `.with_icon` / `.with_badge` / `.disabled()`）。
+`TabsType`：`Line`（默认，下划线指示器跟随文字宽度）/ `Card` / `Pill` / `Button`；
+`TabsPosition`：`Top` / `Bottom` / `Left` / `Right`。非激活页收不到事件。
+
+### Table
 
 ```rust
-pub struct Tabs {
-    base: ComponentBase,
-    tabs: Vec<String>,
-    active_tab: usize,
-    tabs_type: TabsType,      // Line, Card, Pill, Button
-    position: TabsPosition,   // Top, Left, Right, Bottom
-    children: Vec<Box<dyn Component>>,
-}
+Table::new(id: &str, headers: Vec<&str>)
+    .with_rows(Vec<Vec<&str>>) .with_row_height(f32) .with_cell_foreground(Rgba)
+    .with_rect(..) .with_size(..)
+    .on_select(impl Fn(Option<usize>) + 'static)
+selected() -> Option<usize> / set_selected(Option<usize>)
+content_height() -> f32
 ```
+表头固定，通常套 `ScrollContainer` 滚动。点击数据行选中（橙色淡底高亮），点表头/空白取消选中。
 
-### Dialog
-
-对话框组件。
+### TextEditor
 
 ```rust
-pub struct Dialog {
-    base: ComponentBase,
-    title: String,
-    message: String,
-    dialog_type: DialogType,  // Info, Warning, Error, Confirm, Custom
-    modal: bool,
-}
+TextEditor::new(id: &str, text: &str)
+    .with_size(w, h) .with_rect(..) .on_change(impl Fn(String) + 'static)
+text() -> String / set_text(&str)
+undo() -> bool / redo() -> bool / can_undo() -> bool / can_redo() -> bool
+preedit() -> &str
 ```
+多行编辑：光标/选区按字符计、行尾可落光标、自动滚动跟随光标。
 
-### Toast
+- 快捷键：Ctrl+C/V/A/X 与 Windows 一致；Ctrl+Z 撤销、Ctrl+Shift+Z 或 Ctrl+Y 重做；Esc 放弃正在组合的输入。
+- 撤销栈最多 100 步；同类连续输入/退格在 0.8 秒内合并为一步，粘贴、删选区、IME 提交各算一步；`set_text()` 属于程序侧覆盖，会清空撤销栈。
+- IME 预编辑：候选状态的文字只通过 `Event::ImePreedit` 进入 `preedit()`，不写入正文、光标不动；渲染为淡底 + 下划线 + 末尾光标，`Event::ImeCommit` 提交后才插入正文并成为一次可撤销编辑；失焦时清空。
 
-轻提示组件。
+### Toast / ToastManager
 
 ```rust
-pub struct Toast {
-    base: ComponentBase,
-    message: String,
-    toast_type: ToastType,    // Info, Success, Warning, Error
-    duration: f32,            // 显示时长（秒）
-}
+Toast::new(id: &str, message: &str, toast_type: ToastType)   // 由 ToastManager 托管更常见
+Toast::with_duration(seconds: u64) / dismiss() / is_dismissed()
+
+ToastManager::new()
+    .show(message, ToastType) / show_info / show_success / show_warning / show_error
+    .update(dt, events) / render(renderer) / layout(start_x, start_y, gap)
+    .has_visible() / has_active_animations() / clear()
 ```
+`ToastType`：`Info` / `Success` / `Warning` / `Error`。
 
----
-
-## 样式系统
-
-### Style
-
-组件样式定义。
+### Dialog / DialogManager
 
 ```rust
-pub struct Style {
-    pub background: Rgba,
-    pub foreground: Rgba,
-    pub border: Border,
-    pub corner_radius: f32,
-    pub padding: Padding,
-    pub margin: Margin,
-    pub shadow: Option<Shadow>,
-    pub font_size: f32,
-    pub font_family: String,
-    pub opacity: f32,
-}
+Dialog::new(id: &str, title: &str, message: &str)
+    .with_type(DialogType) .with_buttons(Vec<DialogButton>)
+    .with_modal(bool) .with_close_on_click_outside(bool) .with_show_close_button(bool)
+    .with_window_size(width, height)
+    .on_action(impl Fn(&str) + 'static) .on_close(impl Fn() + 'static)
+show() / hide() / is_visible() / is_modal() / contains_point(x, y)
+
+DialogButton::new(label: &str, action: &str) ; .primary()
+DialogManager::new()
+    .show(Dialog) / show_info / show_success / show_warning / show_error
+    .show_confirm(title, message, impl Fn())
+    .update(dt, events) / render(renderer) / has_visible_dialog() / has_active_animations()
+    .is_modal_active() / hit_test(x, y)
 ```
+模态语义：任一可见且 `modal = true` 的对话框存在时，`App` 在分发前拦截鼠标、键盘、字符与 IME 事件——点击只命中对话框本身（点遮罩不会穿透到底层组件），Tab 焦点循环、Esc 关闭都只作用于对话框；非模态对话框只响应落在自身矩形内的点击，不阻断组件树。
+`DialogType`：`Info` / `Success` / `Warning` / `Error` / `Confirm` / `Custom`（前五类会按类型自动配默认按钮）。
 
-### Border
-
-边框样式。
+### Badge
 
 ```rust
-pub struct Border {
-    pub width: f32,
-    pub color: Rgba,
-    pub style: BorderStyle,  // Solid, Dashed, Dotted
-}
+Badge::new(id: &str, text: &str)
+    .with_variant(BadgeVariant) .with_shape(BadgeShape)
+Badge::dot(id)                       // 纯圆点
 ```
+`BadgeVariant`：`Default` / `Primary` / `Success` / `Warning` / `Error` / `Info`；
+`BadgeShape`：`Rounded` / `Pill` / `Dot`。
 
-### Shadow
-
-阴影效果。
+### Image
 
 ```rust
-pub struct Shadow {
-    pub offset_x: f32,
-    pub offset_y: f32,
-    pub blur: f32,
-    pub color: Rgba,
-}
+Image::from_file(path: &str)
+Image::from_bytes(data: &[u8], name: &str)
+    .with_fit(ImageFit) .with_rect(..) .with_size(..)
 ```
-
-### 预设样式
-
-清诚设计系统提供的预设样式：
-
-```rust
-// 在 framework::style::presets 模块中
-
-qingcheng_flame()     // 火焰主题 - 橙红色系
-qingcheng_growth()    // 生长主题 - 绿色系
-qingcheng_ocean()     // 海洋主题 - 蓝色系
-qingcheng_ghost()     // 幽灵主题 - 透明背景
-qingcheng_card()      // 卡片样式
-qingcheng_input()     // 输入框样式
-qingcheng_button()    // 按钮样式
-```
-
-**使用示例：**
-```rust
-use gui_framework::framework::style::presets;
-
-let mut btn = Button::new("btn", "按钮");
-btn.base.style = presets::qingcheng_flame();
-```
-
----
-
-## 文本渲染
-
-### TextRenderer
-
-文本渲染器，负责所有文本的绘制。
-
-```rust
-pub struct TextRenderer {
-    // 内部实现...
-}
-```
-
-**方法：**
-- `render_text(text: &str, x, y, style, resolution)` - 渲染单行文本
-- `render_multiline_text(text, x, y, max_width, style, resolution)` - 渲染多行文本
-- `render_rich_text(spans, x, y, resolution)` - 渲染富文本
-- `measure_text(text, style) -> (f32, f32)` - 测量文本尺寸
-- `fit_text_size(text, max_width, max_size, font_family, font_style) -> f32` - 自适应字体大小
-- `register_font_family(name, family)` - 注册字体族
-- `set_default_font(name)` - 设置默认字体
-
-### TextStyle
-
-文本样式。
-
-```rust
-pub struct TextStyle {
-    pub size: f32,
-    pub color: [f32; 4],
-    pub font_style: FontStyle,      // Regular, Bold, Italic, BoldItalic
-    pub shadow: Option<Shadow>,
-    pub outline: Option<Outline>,
-    pub letter_spacing: f32,
-    pub line_height: f32,
-    pub underline: bool,
-    pub underline_color: [f32; 4],
-    pub glow: Option<Glow>,
-    pub gradient: Option<Gradient>,
-    pub animation: Option<TextAnimation>,
-}
-```
-
-### FontStyle
-
-字体样式枚举。
-
-```rust
-pub enum FontStyle {
-    Regular,
-    Bold,
-    Italic,
-    BoldItalic,
-}
-```
-
-### FontFamily
-
-字体族，包含不同样式的字体。
-
-```rust
-pub struct FontFamily {
-    pub regular: Font,
-    pub bold: Option<Font>,
-    pub italic: Option<Font>,
-    pub bold_italic: Option<Font>,
-}
-```
-
-### 文本特效
-
-#### 阴影 (Shadow)
-
-```rust
-pub struct Shadow {
-    pub offset_x: f32,
-    pub offset_y: f32,
-    pub blur: f32,
-    pub color: [f32; 4],
-}
-```
-
-#### 描边 (Outline)
-
-```rust
-pub struct Outline {
-    pub width: f32,
-    pub color: [f32; 4],
-}
-```
-
-#### 发光 (Glow)
-
-```rust
-pub struct Glow {
-    pub radius: f32,
-    pub color: [f32; 4],
-    pub intensity: f32,
-}
-```
-
-#### 渐变 (Gradient)
-
-```rust
-pub struct Gradient {
-    pub colors: Vec<([f32; 4], f32)>,  // (颜色, 位置 0.0-1.0)
-    pub direction: GradientDirection,   // Horizontal, Vertical, Diagonal
-}
-```
-
-#### 动画 (TextAnimation)
-
-```rust
-pub enum TextAnimation {
-    Typewriter { speed: f32 },
-    Blink { interval: f32 },
-    Wave { amplitude: f32, frequency: f32 },
-    Tilt { angle: f32 },
-}
-```
-
-**文本渲染示例：**
-```rust
-use gui_framework::text::{TextStyle, FontStyle, Shadow};
-
-let style = TextStyle {
-    size: 16.0,
-    color: [1.0, 1.0, 1.0, 1.0],
-    font_style: FontStyle::Regular,
-    shadow: Some(Shadow {
-        offset_x: 2.0,
-        offset_y: 2.0,
-        blur: 4.0,
-        color: [0.0, 0.0, 0.0, 0.5],
-    }),
-    ..Default::default()
-};
-
-renderer.text_renderer().render_text(
-    "Hello World",
-    100.0, 100.0,
-    &style,
-    (800.0, 600.0)
-);
-```
-
----
-
-## 布局系统
-
-### LayoutEngine
-
-布局引擎，负责组件的自动排列。
-
-```rust
-pub struct LayoutEngine {
-    // 内部实现...
-}
-```
-
-**方法：**
-- `calculate_layout(components, container_rect)` - 计算布局
-- `apply_layout(components)` - 应用计算好的布局
-
-### FlexLayout
-
-弹性布局。
-
-```rust
-pub struct FlexLayout {
-    pub direction: FlexDirection,      // Row, Column
-    pub justify: JustifyContent,       // Start, Center, End, SpaceBetween, SpaceAround, SpaceEvenly
-    pub align: AlignItems,             // Start, Center, End, Stretch
-    pub wrap: bool,
-    pub gap: f32,
-}
-```
-
-### GridLayout
-
-网格布局。
-
-```rust
-pub struct GridLayout {
-    pub columns: usize,
-    pub rows: usize,
-    pub column_gap: f32,
-    pub row_gap: f32,
-}
-```
-
----
-
-## 动画系统
-
-### Animation
-
-动画定义。
-
-```rust
-pub struct Animation {
-    pub property: AnimatedProperty,
-    pub from: f32,
-    pub to: f32,
-    pub duration: f32,
-    pub easing: Easing,
-    pub delay: f32,
-}
-```
-
-### AnimatedProperty
-
-可动画属性。
-
-```rust
-pub enum AnimatedProperty {
-    Opacity,
-    PositionX,
-    PositionY,
-    Scale,
-    Rotation,
-    Width,
-    Height,
-    BackgroundColor,
-}
-```
-
-### Easing
-
-缓动函数。
-
-```rust
-pub enum Easing {
-    Linear,
-    EaseIn,
-    EaseOut,
-    EaseInOut,
-    Elastic,
-    Bounce,
-    CubicBezier(f32, f32, f32, f32),
-}
-```
-
-### AnimationController
-
-动画控制器。
-
-```rust
-pub struct AnimationController {
-    animations: Vec<Animation>,
-    current_time: f32,
-}
-```
-
-**方法：**
-- `add(animation)` - 添加动画
-- `update(delta_time)` - 更新动画
-- `is_running() -> bool` - 检查是否有动画在运行
-- `value(property) -> f32` - 获取当前属性值
-
-**动画示例：**
-```rust
-use gui_framework::framework::animation::{Animation, AnimatedProperty, Easing};
-
-let fade_in = Animation {
-    property: AnimatedProperty::Opacity,
-    from: 0.0,
-    to: 1.0,
-    duration: 0.3,
-    easing: Easing::EaseOut,
-    delay: 0.0,
-};
-
-component.base.animation_controller.add(fade_in);
-```
+`ImageFit` 控制拉伸/等比等填充方式。
 
 ---
 
@@ -674,318 +442,237 @@ component.base.animation_controller.add(fade_in);
 
 ### Event
 
-UI 事件枚举。
+| 变体 | 分发方式 |
+|------|----------|
+| `MouseMove { x, y }` | 广播（hover 检测） |
+| `MouseDown { x, y, button }` | hit-test 精确分发 |
+| `MouseUp { x, y, button }` | hit-test 精确分发 |
+| `PointerRelease` | 广播（每次 MouseUp 后 + 失焦时兜底复位拖拽态） |
+| `MouseScroll { dx, dy, x, y }` | 广播 |
+| `KeyDown { key, modifiers }` / `KeyUp { key, modifiers }` | 广播 |
+| `CharInput { ch }` / `ImePreedit { text }` / `ImeCommit { text }` / `ImeDisabled` | 广播 |
+| `FocusIn` / `FocusOut` | 广播 |
+| `FileDrop { path: String }` | 广播 |
+| `WindowResize { width, height }` | 广播 |
+
+`MouseButton`：`Left` / `Right` / `Middle`。
+`Modifiers { shift, ctrl, alt, meta }`（`#[derive(Default)]`，按需置位）。
+`Event` 辅助方法：`position()`、`is_mouse_event()`、`is_keyboard_event()`、`is_move_event()`、`is_press_event()`、`is_release_event()`、`is_broadcast()`。
+
+### Action
+
+`Clicked { component_id }`、`Toggled { component_id, state }`、`ValueChanged { component_id, value: f32 }`、`TextChanged { component_id, text }`、`SelectionChanged { component_id, index }`、`OpenModal { component_id }`、`CloseModal`、`ShowToast { text, color }`、`RequestFocus { component_id }`、`Custom { name, data: Vec<u8> }`。
+
+### EventResult
+
+`EventResult::none()` / `handled()` / `with_actions(vec) `；链式 `.bubble_stop()`、`.prevent_default()`。
+
+---
+
+## 动画
 
 ```rust
-pub enum Event {
-    // 鼠标事件
-    MouseMove { x: f32, y: f32 },
-    MouseDown { x: f32, y: f32, button: MouseButton },
-    MouseUp { x: f32, y: f32, button: MouseButton },
-    MouseEnter,
-    MouseLeave,
-    MouseWheel { delta_x: f32, delta_y: f32 },
-    
-    // 键盘事件
-    KeyDown { key: KeyCode, modifiers: Modifiers },
-    KeyUp { key: KeyCode, modifiers: Modifiers },
-    CharInput { char: char },
-    
-    // 焦点事件
-    FocusIn,
-    FocusOut,
-    
-    // 组件事件
-    Click,
-    Press,
-    Release,
-    ValueChanged { value: String },
-    TextChanged { text: String },
-    SelectionChanged { start: usize, end: usize },
-    
-    // 窗口事件
-    Resize { width: f32, height: f32 },
-    
-    // 自定义事件
-    Custom { name: String, data: Box<dyn Any> },
-}
+let mut anim = Animation::new(0.0)   // 初始值
+    .duration(0.3)                    // 秒
+    .easing(Easing::EaseOutCubic)
+    .delay(0.0)
+    .loop_count(1)                    // 或 .infinite_loop()
+    .yoyo();
+anim.set_target(1.0);                 // 起点自动取当前值
+anim.update(dt);
+anim.value();                         // 当前值
+anim.is_active() / is_done() / progress() / reset(v) / pause() / resume() / cancel()
 ```
 
-### EventHandler
+`Easing`：`Linear`、`EaseInQuad`/`EaseOutQuad`/`EaseInOutQuad`、`EaseInCubic`/`EaseOutCubic`/`EaseInOutCubic`、`EaseInQuart`/`EaseOutQuart`/`EaseInOutQuart`、`EaseInBack`/`EaseOutBack`/`EaseInOutBack`、`EaseOutElastic`、`EaseOutBounce`、`CubicBezier(x1, y1, x2, y2)`、`Spring(tension, friction)`。
 
-事件处理器 trait。
+持续动画（倒计时、光标闪烁）让组件的 `has_active_animations()` 返回 true，界面就会保持 60fps。
+
+---
+
+## 文本
+
+### FontFamily / FontStyle
 
 ```rust
-pub trait EventHandler {
-    fn handle_event(&mut self, event: &Event) -> Vec<Event>;
-    fn wants_event(&self, event: &Event) -> bool;
-}
+FontFamily::from_single_file(path) -> Result<Self, String>
+FontFamily::from_bytes(bytes) -> Result<Self, String>
+FontFamily::from_files(...)
+
+FontStyle { Regular, Bold, Italic }    // 简写：text::FontStyle::Bold
+find_system_font() -> Option<String>   // 自动探测中文字体
+find_bold_font(regular: &str) -> Option<String>
 ```
 
-### EventBus
+### text::TextStyle（渲染层）
 
-事件总线，用于组件间通信。
+字段：`size: f32`、`color: [f32; 4]`、`font_style: FontStyle`、`shadow: Option<Shadow>`、`outline: Option<Outline>`、`glow: Option<Glow>`、`gradient: Option<Gradient>`、`letter_spacing: f32`、`line_height: f32`（倍率）、`underline: bool`、`underline_color: [f32; 4]`。
+框架层 `TextAlign` / `TextDecoration` 用于 Label；`GradientDirection` + `rainbow_gradient()` 支持渐变。
+
+### TextRenderer
 
 ```rust
-pub struct EventBus {
-    listeners: HashMap<String, Vec<Box<dyn Fn(&Event)>>>,
-}
+TextRenderer::new(gl: Rc<Context>)
+TextRenderer::with_font_path(gl, path)
+measure_text(text, size, key, font_style, letter_spacing) -> (f32, f32)
+render_text(text, x, y, &TextStyle, resolution)
+render_multiline_text(...) / render_rich_text(spans, x, y, resolution)
+register_font_family(name, FontFamily) / set_default_font(name)
+set_scale_factor(scale) / update_time(dt)
 ```
 
-**方法：**
-- `subscribe(event_type, callback)` - 订阅事件
-- `emit(event)` - 触发事件
-- `unsubscribe(event_type, callback_id)` - 取消订阅
+`TextSpan::new(text, style)` + `.with_color()` / `.with_size()` / `.with_style()` / `.with_shadow()` / `.with_outline()` 用于富文本。
 
 ---
 
 ## 渲染器
 
-### Renderer
-
-OpenGL 渲染器。
-
 ```rust
-pub struct Renderer {
-    gl: Rc<Context>,
-    text_renderer: TextRenderer,
-    // ...
-}
+Renderer::new(gl: Context)              // 用内置字体
+Renderer::with_font(gl, font_path)
+
+begin_frame(physical_w, physical_h, logical_w, logical_h, clear_color)
+end_frame()
+
+draw_rect(x, y, w, h, color)
+draw_rounded_rect(x, y, w, h, radius, color)          // SDF 抗锯齿
+draw_rounded_rect_border(x, y, w, h, radius, thickness, color)
+draw_circle(cx, cy, r, color)
+draw_line(x1, y1, x2, y2, width, color)
+draw_shadow(x, y, w, h, radius, color, blur, offset_y)
+draw_image(...)
+draw_text(text, x, y, &text_style)
+draw_rich_text(spans, x, y)
+
+push_clip(x, y, w, h) / pop_clip()      // 逻辑像素、左上原点
+set_scale_factor(scale) / resolution() / scale_factor()
+stats() -> &FrameStats                  // fps / frame_time_ms / vertex_count / text_command_count
+toggle_debug_mode() / is_debug_mode() / draw_debug_rect(...) / draw_debug_grid(size)
+dump_framebuffer_png(path)              // 把当前帧缓冲导出为 PNG（无显示环境下验证渲染）
 ```
 
-**方法：**
+调试导出也可以不动代码：设置环境变量 `QINGCHENG_DUMP=<png 路径>`，运行时会导出指定帧
+（`QINGCHENG_DUMP_FRAME` 指定帧号，默认第 2 帧）。
 
-#### 基础绘制
-- `clear(color: [f32; 4])` - 清空画布
-- `set_viewport(x, y, w, h)` - 设置视口
+绘制顺序约定：批量几何（普通矩形/线条）先提交，SDF 圆角/阴影/图片/文字按调用顺序即时绘制，文字统一在 `end_frame` 最后绘制。
 
-#### 矩形绘制
-- `draw_rect(x, y, w, h, color)` - 绘制矩形
-- `draw_rounded_rect(x, y, w, h, r, color)` - 绘制圆角矩形
-- `draw_rounded_rect_border(x, y, w, h, r, thickness, color)` - 绘制圆角矩形边框
+---
 
-#### 圆形绘制
-- `draw_circle(cx, cy, r, color)` - 绘制圆形
-- `draw_circle_border(cx, cy, r, thickness, color)` - 绘制圆形边框
+## 应用层
 
-#### 线条绘制
-- `draw_line(x1, y1, x2, y2, thickness, color)` - 绘制线条
+### App
 
-#### 三角形绘制
-- `draw_triangle(x1, y1, x2, y2, x3, y3, color)` - 绘制三角形
-
-#### 文本绘制
-- `text_renderer() -> &TextRenderer` - 获取文本渲染器
-
-#### 高级绘制
-- `draw_shadow(x, y, w, h, r, shadow)` - 绘制阴影
-- `draw_gradient_rect(x, y, w, h, gradient)` - 绘制渐变矩形
-
-**渲染示例：**
 ```rust
-// 清空背景
-renderer.clear([0.1, 0.1, 0.15, 1.0]);
+App::new(title: &str, width: u32, height: u32)
+    .background([f32; 4])            // 清屏色
+    .font(path)                       // 指定字体文件
+    .with_theme(Theme)                // Light / Dark
+    .show_fps(bool)                   // 标题栏显示 FPS（默认关）
+    .with_secondary(title, w, h, build_ui)   // 次窗口
+App::handle() -> AppHandle            // 必须在 run 之前调用
+App::run(FnOnce(&mut Container, &mut ToastManager, &mut DialogManager, &Arc<Mutex<Option<(String, ToastType)>>>))
+```
 
-// 绘制圆角矩形
-renderer.draw_rounded_rect(
-    100.0, 100.0, 200.0, 50.0,  // x, y, w, h
-    8.0,                        // 圆角半径
-    [0.2, 0.4, 0.8, 1.0]        // 颜色
-);
+`WindowConfig` 字段：`title`、`width`、`height`、`background`、`font_path`、`resizable`、`show_fps_in_title`、`theme`。
 
-// 绘制边框
-renderer.draw_rounded_rect_border(
-    100.0, 100.0, 200.0, 50.0,
-    8.0,                        // 圆角半径
-    2.0,                        // 边框宽度
-    [0.3, 0.5, 0.9, 1.0]        // 边框颜色
-);
+### request_toast
 
-// 渲染文本
-let text_renderer = renderer.text_renderer();
-text_renderer.render_text(
-    "Hello",
-    120.0, 115.0,
-    &text_style,
-    (800.0, 600.0)
-);
+```rust
+request_toast(Arc<Mutex<Option<(String, ToastType)>>>, message: String, toast_type: ToastType)
+```
+在 `'static` 回调里触发 toast 的旧式写法；新代码可直接用 `AppHandle::toast`。
+
+---
+
+## 运行时更新：AppHandle
+
+`App::run` 会消费 `App` 并阻塞在事件循环里，运行时状态私有。`AppHandle` 是运行期唯一入口：
+
+```rust
+let app = App::new("计数器", 480, 240);
+let ui = app.handle();               // 取句柄（可克隆、Send + Sync）
+
+app.run(move |root, _toast, _dialog, _toast_req| {
+    let ui_click = ui.clone();
+    let btn = Button::new("inc", "+1")
+        .with_rect(20.0, 20.0, 120.0, 40.0)
+        .on_click(move || ui_click.set_text("count", "已点击"));
+    root.add_child(Box::new(btn));
+    root.add_child(Box::new(Label::new("count", "0").with_rect(20.0, 80.0, 120.0, 30.0)));
+});
+```
+
+| 方法 | 说明 |
+|------|------|
+| `set_text(id, text)` | 改文本（Label / Button / Input / TextEditor / Badge 生效） |
+| `set_value(id, value)` | 改输入值（Input 生效） |
+| `set_style(id, Style)` | 整份替换样式 |
+| `update_style(id, impl FnOnce(&mut Style) + Send)` | 局部改样式（保留字号等未改字段） |
+| `set_visible(id, bool)` / `set_enabled(id, bool)` | 显示/启用 |
+| `set_rect(id, Rect)` | 改位置尺寸 |
+| `add_child(parent_id, impl FnOnce() -> Box<dyn Component> + Send)` | 加子组件（工厂在 UI 线程执行） |
+| `remove_child(parent_id, child_id)` | 删直接子组件 |
+| `remove_descendant(parent_id, child_id)` | 递归删后代组件（不用管在树的哪一层） |
+| `scroll_to_child(scroll_id, child_id)` | 滚动到子组件 |
+| `set_theme(Theme)` / `theme()` | 切换/读取主题 |
+| `toast(message, ToastType)` | 弹提示 |
+| `show_dialog(title, message, DialogType)` | 弹提示对话框（无按钮回调） |
+| `request_redraw()` | 主动触发重绘（会唤醒 Wait 中的事件循环） |
+| `quit()` | 退出应用 |
+
+语义要点：
+
+- 所有方法只**排队**，框架在下一帧 `update` 阶段统一应用，组件树只在 UI 线程被修改。
+- 句柄可丢给后台线程：线程里 `set_text` / `toast` / `request_redraw` 会通过 winit 用户事件唤醒事件循环。
+- 命令找不到对应 id 时静默忽略（不 panic）。
+
+---
+
+## 辅助模块
+
+### child_ops
+
+```rust
+request_add_child(parent_id: String, child: Box<dyn Component>)
+request_remove_child(parent_id: String, child_id: String)
+```
+在事件回调里排队增删子组件；框架下一帧处理并自动重排布局、重建焦点序。
+
+### clipboard
+
+```rust
+set_text(text: &str) -> bool
+get_text() -> Option<String>
+```
+Windows 走 Win32 FFI，其他平台返回 false/None。
+
+### file_dialog
+
+```rust
+open_file(...) -> Option<PathBuf>
+save_file(...) -> Option<PathBuf>
+pick_directory(start_dir: Option<&str>, title: Option<&str>) -> Option<PathBuf>
+```
+
+### i18n
+
+```rust
+set_locale(locale: &str)          // 如 "zh-CN" / "en"
+current_locale() -> String
+tr(key: &str) -> String
+register_translations(locale, HashMap<&'static str, &'static str>)
 ```
 
 ---
 
-## 清诚设计系统 (Qingcheng Design System)
+## 常见陷阱
 
-### 颜色系统
+1. **`with_rect` 在 flex 布局里**：位置由布局决定，`x/y` 会被覆盖；`w/h` 会同步到 `size`，传 0 表示「由布局决定」。
+2. **`set_style` 是整份覆盖**：只改颜色时用 `Style` 克隆后改字段，或 `AppHandle::update_style`，否则字号/圆角会被重置成默认值。
+3. **并排交互控件必须给固定宽度**：hit-test 按「后添加在上」逆序命中，宽组件会盖住旁边的小组件。
+4. **`App::run` 闭包只执行一次**：不要在闭包里「每帧刷新」，运行期更新走 `AppHandle`。
+5. **id 必须全局唯一**：事件分发与 `find_component` 都按 id 查找，重名会导致改错组件。
+6. **回调捕获引用无效**：回调用 `move` + `Arc<Mutex<_>>` 持有外部状态。
+7. **`Tabs` / `NavigationView` 的非激活页**：不渲染、不接收事件；要改里面的控件得先切到该页。
 
-```rust
-use gui_framework::framework::qingcheng;
-
-// 主色调 - 火焰
-qingcheng::flame::C500  // 主色
-qingcheng::flame::C400  // 浅一点
-qingcheng::flame::C600  // 深一点
-
-// 中性色
-qingcheng::neutral::C50   // 最浅
-qingcheng::neutral::C500  // 中等
-qingcheng::neutral::C950  // 最深
-
-// 功能色
-qingcheng::success::C500  // 成功
-qingcheng::warning::C500  // 警告
-qingcheng::error::C500    // 错误
-qingcheng::info::C500     // 信息
-```
-
-### 间距系统
-
-```rust
-use gui_framework::framework::qingcheng::spacing;
-
-spacing::XS  // 4px
-spacing::S   // 8px
-spacing::M   // 16px
-spacing::L   // 24px
-spacing::XL  // 32px
-spacing::XXL // 48px
-```
-
-### 字体系统
-
-```rust
-use gui_framework::framework::qingcheng::typography;
-
-typography::SIZE_XS   // 12px
-typography::SIZE_S    // 14px
-typography::SIZE_M    // 16px
-typography::SIZE_L    // 20px
-typography::SIZE_XL   // 24px
-typography::SIZE_XXL  // 32px
-```
-
----
-
-## 工具函数
-
-### 数学工具
-
-```rust
-use gui_framework::utils::math;
-
-math::lerp(a, b, t) -> f32                    // 线性插值
-math::clamp(value, min, max) -> f32           // 限制范围
-math::map_range(value, from_min, from_max, to_min, to_max) -> f32  // 映射范围
-math::smoothstep(edge0, edge1, x) -> f32      // 平滑步进
-```
-
-### 颜色工具
-
-```rust
-use gui_framework::utils::color;
-
-color::hex_to_rgba(hex: &str) -> Rgba
-color::rgba_to_hex(rgba: Rgba) -> String
-color::blend(a: Rgba, b: Rgba) -> Rgba
-color::contrast_ratio(a: Rgba, b: Rgba) -> f32
-```
-
----
-
-## 最佳实践
-
-### 1. 组件创建模式
-
-```rust
-// 推荐：使用链式 API
-let button = Button::new("btn", "点击")
-    .with_rect(100.0, 100.0, 120.0, 40.0)
-    .on_click(|| println!("clicked!"));
-
-// 然后设置样式
-let mut button = button;
-button.base.style = presets::qingcheng_flame();
-```
-
-### 2. 事件处理模式
-
-```rust
-impl Component for MyComponent {
-    fn handle_event(&mut self, event: &Event) -> Vec<Event> {
-        let mut events = vec![];
-        
-        match event {
-            Event::MouseDown { x, y, .. } => {
-                if self.base.hit_test((*x, *y)) {
-                    self.base.pressed = true;
-                    events.push(Event::Press);
-                }
-            }
-            Event::MouseUp { .. } => {
-                if self.base.pressed {
-                    self.base.pressed = false;
-                    events.push(Event::Click);
-                }
-            }
-            _ => {}
-        }
-        
-        events
-    }
-}
-```
-
-### 3. 渲染模式
-
-```rust
-impl Component for MyComponent {
-    fn render(&self, renderer: &mut Renderer) {
-        let rect = self.base.rect;
-        let style = &self.base.style;
-        let opacity = self.base.effective_opacity();
-        
-        // 1. 绘制阴影（如果有）
-        if let Some(shadow) = &style.shadow {
-            renderer.draw_shadow(rect.x, rect.y, rect.w, rect.h, 
-                               style.corner_radius, shadow);
-        }
-        
-        // 2. 绘制背景
-        let bg = style.background.with_alpha(opacity);
-        renderer.draw_rounded_rect(
-            rect.x, rect.y, rect.w, rect.h,
-            style.corner_radius,
-            bg.to_array()
-        );
-        
-        // 3. 绘制边框
-        if style.border.width > 0.0 {
-            let border_color = style.border.color.with_alpha(opacity);
-            renderer.draw_rounded_rect_border(
-                rect.x, rect.y, rect.w, rect.h,
-                style.corner_radius,
-                style.border.width,
-                border_color.to_array()
-            );
-        }
-        
-        // 4. 绘制内容...
-    }
-}
-```
-
----
-
-## 版本信息
-
-- **版本**: 0.1.0
-- **Rust 版本**: 1.70+
-- **OpenGL 版本**: 3.3+
-- **最后更新**: 2026-04-27
-
----
-
-## 相关链接
-
-- [架构设计文档](./ARCHITECTURE.md)
-- [组件使用指南](./COMPONENT_GUIDE.md)
-- [清诚设计系统](../design-system/README.md)
+> AI生成

@@ -1,5 +1,4 @@
-use super::{Action, Animation, Event, EventResult, Layout, Rect, Rgba, Size, Style};
-use super::qingcheng;
+use super::{Action, Animation, Event, EventResult, Layout, Rect, Size, Style};
 use crate::renderer::Renderer;
 
 pub trait Component {
@@ -29,6 +28,12 @@ pub trait Component {
     /// 设置输入框值（仅 Input 覆盖；默认不做事）
     /// 动态改输入值用（'static 回调清空输入框等场景）。
     fn set_value(&mut self, _value: &str) {}
+
+    /// IME 候选窗应锚定的光标矩形（逻辑坐标）。文本类组件覆盖。
+    /// 返回 None 表示当前没有可跟随的光标（未聚焦、非文本组件）。
+    fn ime_caret_rect(&self) -> Option<Rect> {
+        None
+    }
 
     /// 更新：动画 + 广播事件处理。默认 no-op——自定义组件按需覆盖。
     /// 需要接收键盘/IME 事件的组件必须覆盖并转发给子组件（见 dispatch 契约）。
@@ -152,6 +157,15 @@ pub trait Component {
     #[allow(unused)]
     fn set_enabled(&mut self, _enabled: bool) {}
 
+    /// 是否参与 Tab 焦点循环（只有可交互组件返回 true）
+    fn is_focusable(&self) -> bool {
+        false
+    }
+
+    /// 接收/失去焦点。框架在 Tab 切换、点击请求焦点时调用；
+    /// 组件必须把该状态反映到自身的 focused 字段，键盘事件才会生效。
+    fn set_focused(&mut self, _focused: bool) {}
+
     /// 获取 ComponentBase 的可变引用（用于主题传播等）
     #[allow(unused)]
     fn base_mut(&mut self) -> &mut ComponentBase {
@@ -183,6 +197,12 @@ pub trait Component {
         None
     }
 
+    /// 递归删除后代组件（搜索整棵子树）。默认非递归——容器覆盖为递归。
+    /// 比 remove_child 宽容：不用管组件在树的哪一层。
+    fn remove_descendant(&mut self, _id: &str) -> Option<Box<dyn Component>> {
+        self.remove_child(_id)
+    }
+
     /// 子组件增删后调用（request_add_child/request_remove_child 处理后）。
     /// 容器组件覆盖此方法重新应用布局——否则动态加的行 rect 恒 (0,0,0,0)
     ///（不可见/不可点）。默认 no-op。
@@ -191,6 +211,11 @@ pub trait Component {
     /// 滚动到指定子组件（仅滚动容器有效）
     fn scroll_to_child(&mut self, _child_id: &str) -> bool {
         false
+    }
+
+    /// 当前滚动偏移（仅滚动容器有效；默认 (0, 0)）
+    fn scroll_offset(&self) -> (f32, f32) {
+        (0.0, 0.0)
     }
 
     /// 递归传播视口高度到所有子组件（用于下拉菜单等边界检测）
@@ -370,7 +395,10 @@ impl ComponentTree {
         }
     }
 
-    fn propagate_theme_recursive(comp: &mut dyn Component, theme: crate::framework::qingcheng::Theme) {
+    fn propagate_theme_recursive(
+        comp: &mut dyn Component,
+        theme: crate::framework::qingcheng::Theme,
+    ) {
         comp.base_mut().theme = theme;
         if let Some(children) = comp.children_mut() {
             for child in children.iter_mut() {
@@ -576,72 +604,37 @@ impl ComponentTree {
 
     /// 一次性遍历组件树，更新所有侧边栏导航项的激活样式。
     /// 替代多次 find_component_mut 调用，将 27 次树遍历降为 1 次。
-    pub fn update_nav_styles(&mut self, active_nav: usize) {
-        fn update_recursive(comp: &mut dyn Component, active_nav: usize) {
-            let id = comp.id().to_string();
-
-            // 匹配 nav_XX（容器）、nav_XX_n（编号）、nav_XX_l（名称）
-            if id.starts_with("nav_") && id.len() >= 6 {
-                let num_part = &id[4..6];
-                if let Ok(idx) = num_part.parse::<usize>() {
-                    let active = idx == active_nav + 1;
-
-                    if id.len() == 6 {
-                        // nav_XX 容器
-                        let mut style = comp.style().clone();
-                        if active {
-                            style.background = qingcheng::flame::C50;
-                            style.hover_background = Some(qingcheng::flame::C100);
-                            style.active_background = Some(qingcheng::flame::C200);
-                        } else {
-                            style.background = Rgba::TRANSPARENT;
-                            style.hover_background = Some(qingcheng::neutral::C100);
-                            style.active_background = Some(qingcheng::neutral::C200);
-                        }
-                        comp.set_style(style);
-                    } else if id.ends_with("_n") {
-                        // nav_XX_n 编号标签
-                        let mut style = comp.style().clone();
-                        style.foreground = if active {
-                            qingcheng::flame::C500
-                        } else {
-                            qingcheng::neutral::C400
-                        };
-                        comp.set_style(style);
-                    } else if id.ends_with("_l") {
-                        // nav_XX_l 名称标签
-                        let mut style = comp.style().clone();
-                        style.foreground = if active {
-                            qingcheng::flame::C700
-                        } else {
-                            qingcheng::neutral::C600
-                        };
-                        comp.set_style(style);
-                    }
-                }
-            }
-
-            if let Some(children) = comp.children_mut() {
-                for child in children.iter_mut() {
-                    update_recursive(child.as_mut(), active_nav);
-                }
-            }
-        }
-
-        if let Some(root) = self.root.as_mut() {
-            update_recursive(root.as_mut(), active_nav);
-        }
-    }
-
     pub fn rebuild_focus_order(&mut self) {
+        let previous = self.focused_id().map(|s| s.to_string());
         self.focus_order.clear();
         if let Some(root) = &self.root {
             Self::collect_focusable(root.as_ref(), &mut self.focus_order);
         }
+        // 保留原焦点：组件还在序里就沿用，不在则清空索引
+        self.focused_index = previous.and_then(|id| self.focus_order.iter().position(|s| *s == id));
+    }
+
+    /// 子组件增删后递归刷新布局：子级先重排，父级再按新的内容尺寸刷新
+    /// （外层 ScrollContainer 必须重算滚动范围，否则新行永远滚不到）。
+    pub fn refresh_layout(&mut self) {
+        if let Some(root) = &mut self.root {
+            Self::refresh_layout_recursive(root.as_mut());
+        }
+    }
+
+    fn refresh_layout_recursive(component: &mut dyn Component) {
+        if let Some(children) = component.children_mut() {
+            for child in children.iter_mut() {
+                Self::refresh_layout_recursive(child.as_mut());
+            }
+        }
+        component.on_children_changed();
     }
 
     fn collect_focusable(component: &dyn Component, order: &mut Vec<String>) {
-        if component.is_visible() && component.is_enabled() {
+        // 只收真正可交互的组件：容器/Label 不可聚焦，
+        // 否则 Tab 会在几十个布局节点之间空转。
+        if component.is_visible() && component.is_enabled() && component.is_focusable() {
             order.push(component.id().to_string());
         }
         if let Some(children) = component.children() {
@@ -651,27 +644,88 @@ impl ComponentTree {
         }
     }
 
+    /// 清除焦点：当前焦点组件收到 FocusOut 语义。返回是否原本有焦点。
+    /// 应用层在“点击空白处/非输入组件”时调用，避免旧输入框继续吞键盘与 IME。
+    pub fn clear_focus(&mut self) -> bool {
+        let Some(old_id) = self.focused_id().map(|s| s.to_string()) else {
+            return false;
+        };
+        if let Some(root) = self.root.as_mut()
+            && let Some(c) = Self::find_in_mut(root.as_mut(), &old_id)
+        {
+            c.set_focused(false);
+        }
+        self.focused_index = None;
+        true
+    }
+
+    /// 把焦点交给指定组件：旧焦点收 FocusOut 语义（set_focused(false)），
+    /// 新焦点收 FocusIn 语义（set_focused(true)）。返回是否成功。
+    pub fn focus(&mut self, id: &str) -> bool {
+        if self.focus_order.iter().all(|s| s != id) {
+            self.rebuild_focus_order();
+            if self.focus_order.iter().all(|s| s != id) {
+                return false;
+            }
+        }
+        let old = self.focused_id().map(|s| s.to_string());
+        if old.as_deref() == Some(id) {
+            return true;
+        }
+        if let Some(old_id) = old {
+            let target = self
+                .root
+                .as_mut()
+                .and_then(|r| Self::find_in_mut(r.as_mut(), &old_id));
+            if let Some(c) = target {
+                c.set_focused(false);
+            }
+        }
+        let target = self
+            .root
+            .as_mut()
+            .and_then(|r| Self::find_in_mut(r.as_mut(), id));
+        match target {
+            Some(c) => {
+                c.set_focused(true);
+                self.focused_index = self.focus_order.iter().position(|s| s == id);
+                true
+            }
+            None => false,
+        }
+    }
+
     #[allow(clippy::match_like_matches_macro)]
     pub fn focus_next(&mut self) {
         if self.focus_order.is_empty() {
+            self.rebuild_focus_order();
+        }
+        if self.focus_order.is_empty() {
             return;
         }
-        self.focused_index = Some(match self.focused_index {
+        let index = match self.focused_index {
             Some(i) => (i + 1) % self.focus_order.len(),
             _ => 0,
-        });
+        };
+        let id = self.focus_order[index].clone();
+        self.focus(&id);
     }
 
     #[allow(clippy::match_like_matches_macro)]
     pub fn focus_prev(&mut self) {
         if self.focus_order.is_empty() {
+            self.rebuild_focus_order();
+        }
+        if self.focus_order.is_empty() {
             return;
         }
         let len = self.focus_order.len();
-        self.focused_index = Some(match self.focused_index {
+        let index = match self.focused_index {
             Some(i) => (i + len - 1) % len,
             _ => len - 1,
-        });
+        };
+        let id = self.focus_order[index].clone();
+        self.focus(&id);
     }
 
     /// 获取当前焦点组件的 ID
@@ -679,6 +733,12 @@ impl ComponentTree {
         self.focused_index
             .and_then(|i| self.focus_order.get(i))
             .map(|s| s.as_str())
+    }
+
+    /// 当前焦点组件的光标矩形（供 IME 候选窗定位）；无焦点或非文本组件返回 None
+    pub fn focused_ime_rect(&self) -> Option<Rect> {
+        let id = self.focused_id()?.to_string();
+        self.find_component(&id)?.ime_caret_rect()
     }
 }
 
@@ -978,11 +1038,7 @@ mod tests {
     #[test]
     fn test_focus_next_cycles() {
         let mut tree = make_tree_with_buttons();
-        // focus_order = ["root", "btn1", "btn2"]
-
-        tree.focus_next();
-        assert_eq!(tree.focused_id(), Some("root"));
-
+        // 焦点序只包含可聚焦组件（Button），容器 root 不参与
         tree.focus_next();
         assert_eq!(tree.focused_id(), Some("btn1"));
 
@@ -991,7 +1047,7 @@ mod tests {
 
         // 回到开头
         tree.focus_next();
-        assert_eq!(tree.focused_id(), Some("root"));
+        assert_eq!(tree.focused_id(), Some("btn1"));
     }
 
     #[test]
@@ -1004,9 +1060,6 @@ mod tests {
 
         tree.focus_prev();
         assert_eq!(tree.focused_id(), Some("btn1"));
-
-        tree.focus_prev();
-        assert_eq!(tree.focused_id(), Some("root"));
 
         // 回到末尾
         tree.focus_prev();
@@ -1026,10 +1079,62 @@ mod tests {
     fn test_focus_next_then_prev_returns() {
         let mut tree = make_tree_with_buttons();
 
-        tree.focus_next(); // root
         tree.focus_next(); // btn1
-        tree.focus_prev(); // 回到 root
-        assert_eq!(tree.focused_id(), Some("root"));
+        tree.focus_next(); // btn2
+        tree.focus_prev(); // 回到 btn1
+        assert_eq!(tree.focused_id(), Some("btn1"));
+    }
+
+    #[test]
+    fn test_focus_is_exclusive() {
+        // 焦点必须互斥：转移后旧组件必须收到 set_focused(false)，
+        // 否则多个输入框会同时接收键盘输入。
+        let mut tree = make_tree_with_buttons();
+        assert!(tree.focus("btn1"));
+        assert_eq!(tree.focused_id(), Some("btn1"));
+        assert!(tree.focus("btn2"));
+        assert_eq!(tree.focused_id(), Some("btn2"));
+        // 不存在的 id 不改变焦点
+        assert!(!tree.focus("nope"));
+        assert_eq!(tree.focused_id(), Some("btn2"));
+    }
+    #[test]
+    fn test_focused_ime_rect_only_for_text_components() {
+        let mut tree = make_tree_with_buttons();
+        assert!(tree.focus("btn1"));
+        assert!(
+            tree.focused_ime_rect().is_none(),
+            "按钮没有文本光标，不应参与 IME 定位"
+        );
+
+        let mut root = Container::new("root").with_rect(0.0, 0.0, 300.0, 200.0);
+        root.add_child(Box::new(
+            crate::ui::widgets::Input::new("in1", "").with_rect(0.0, 0.0, 200.0, 36.0),
+        ));
+        let mut tree = ComponentTree::new();
+        tree.set_root(Box::new(root));
+        assert!(tree.focus("in1"));
+        assert!(
+            tree.focused_ime_rect().is_some(),
+            "聚焦的输入框应提供光标矩形"
+        );
+    }
+
+    #[test]
+    fn test_clear_focus_releases_focus() {
+        let mut tree = make_tree_with_buttons();
+        assert!(tree.focus("btn1"));
+        assert!(tree.clear_focus(), "有焦点时应返回 true");
+        assert!(tree.focused_id().is_none());
+        assert!(!tree.clear_focus(), "无焦点时返回 false");
+    }
+
+    #[test]
+    fn test_container_not_focusable() {
+        // 容器/Label 不应进入 Tab 焦点序
+        let mut tree = make_tree_with_buttons();
+        assert!(!tree.focus("root"));
+        assert!(tree.focused_id().is_none());
     }
 
     // === find_component ===
@@ -1116,10 +1221,7 @@ mod tests {
         // 触发 btn1 的 hover 动画
         tree.dispatch_event(&Event::MouseMove { x: 50.0, y: 30.0 });
 
-        assert!(
-            tree.has_active_animations(),
-            "hover 动画应被检测为活跃"
-        );
+        assert!(tree.has_active_animations(), "hover 动画应被检测为活跃");
     }
 
     #[test]
@@ -1129,64 +1231,6 @@ mod tests {
     }
 
     // === update_nav_styles ===
-
-    #[test]
-    fn test_update_nav_styles_activates_correct_item() {
-        let mut root = Container::new("root");
-        root.base.rect = Rect::new(0.0, 0.0, 200.0, 400.0);
-        root.base.layout = Layout::flex_col().gap(8.0);
-
-        for i in 1..=3 {
-            let id = format!("nav_{:02}", i);
-            let nav = Container::new(&id).clickable();
-            root.add_child(Box::new(nav));
-        }
-
-        let mut tree = ComponentTree::new();
-        tree.set_root(Box::new(root));
-
-        // 激活第 0 项 → nav_01
-        tree.update_nav_styles(0);
-
-        let nav1_style = tree.find_component("nav_01").unwrap().style().clone();
-        assert_eq!(
-            nav1_style.background, qingcheng::flame::C50,
-            "nav_01 应有激活背景色"
-        );
-
-        let nav2_style = tree.find_component("nav_02").unwrap().style().clone();
-        assert_eq!(
-            nav2_style.background,
-            Rgba::TRANSPARENT,
-            "nav_02 应为透明背景"
-        );
-    }
-
-    #[test]
-    fn test_update_nav_styles_switch_active() {
-        let mut root = Container::new("root");
-        root.base.rect = Rect::new(0.0, 0.0, 200.0, 400.0);
-        root.base.layout = Layout::flex_col().gap(8.0);
-
-        for i in 1..=2 {
-            let id = format!("nav_{:02}", i);
-            let nav = Container::new(&id).clickable();
-            root.add_child(Box::new(nav));
-        }
-
-        let mut tree = ComponentTree::new();
-        tree.set_root(Box::new(root));
-
-        // 先激活 0，再切换到 1
-        tree.update_nav_styles(0);
-        tree.update_nav_styles(1);
-
-        let nav1_style = tree.find_component("nav_01").unwrap().style().clone();
-        assert_eq!(nav1_style.background, Rgba::TRANSPARENT);
-
-        let nav2_style = tree.find_component("nav_02").unwrap().style().clone();
-        assert_eq!(nav2_style.background, qingcheng::flame::C50);
-    }
 
     // === ComponentBase 测试 ===
 
@@ -1243,7 +1287,11 @@ mod tests {
             base.scale.update(0.05);
         }
         let r = base.effective_rect();
-        assert!((r.w - 50.0).abs() < 0.1, "缩放 0.5 后宽度应为 50，得到 {}", r.w);
+        assert!(
+            (r.w - 50.0).abs() < 0.1,
+            "缩放 0.5 后宽度应为 50，得到 {}",
+            r.w
+        );
         assert!((r.h - 25.0).abs() < 0.1);
     }
 
@@ -1310,10 +1358,9 @@ mod macro_export_tests {
 
     #[test]
     fn test_macro_via_prelude() {
-        let w = TestWidget { base: ComponentBase::new("tw") };
+        let w = TestWidget {
+            base: ComponentBase::new("tw"),
+        };
         assert_eq!(w.size_hint().width, 100.0);
     }
 }
-
-
-

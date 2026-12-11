@@ -121,9 +121,49 @@ impl Layout {
         }
     }
 
+    /// 网格布局：`columns` 列 `rows` 行（`rows` 传 0 表示按子组件数量自动推算）
+    pub fn grid(columns: u32, rows: u32) -> Self {
+        Layout::Grid {
+            columns,
+            rows,
+            gap_x: 0.0,
+            gap_y: 0.0,
+        }
+    }
+
+    /// 堆叠布局：所有子组件层叠在容器内，按 `align` 对齐
+    pub fn stack(align: Align) -> Self {
+        Layout::Stack { align }
+    }
+
+    /// 绝对定位布局：子组件按自身 `relative_rect` 排布
+    pub fn absolute(x: f32, y: f32, w: f32, h: f32) -> Self {
+        Layout::Absolute { x, y, w, h }
+    }
+
     pub fn gap(mut self, new_gap: f32) -> Self {
-        if let Layout::Flex { ref mut gap, .. } = self {
-            *gap = new_gap;
+        match &mut self {
+            Layout::Flex { gap, .. } => *gap = new_gap,
+            // Grid 的间距同样叫 gap：不处理会被静默忽略（写了 gap 却没有任何效果）
+            Layout::Grid { gap_x, gap_y, .. } => {
+                *gap_x = new_gap;
+                *gap_y = new_gap;
+            }
+            _ => {}
+        }
+        self
+    }
+
+    /// 网格布局的水平/垂直间距（只对 `Layout::Grid` 生效）
+    pub fn gap_xy(mut self, gap_x: f32, gap_y: f32) -> Self {
+        if let Layout::Grid {
+            gap_x: gx,
+            gap_y: gy,
+            ..
+        } = &mut self
+        {
+            *gx = gap_x;
+            *gy = gap_y;
         }
         self
     }
@@ -234,13 +274,7 @@ impl LayoutEngine {
             // 从自然尺寸计算行高/行宽（不依赖 compute_flex_single_line 的交叉轴结果）
             let max_cross = line
                 .iter()
-                .map(|&i| {
-                    if is_row {
-                        children[i].1
-                    } else {
-                        children[i].0
-                    }
-                })
+                .map(|&i| if is_row { children[i].1 } else { children[i].0 })
                 .fold(0.0f32, f32::max);
 
             for (j, &child_idx) in line.iter().enumerate() {
@@ -432,7 +466,6 @@ impl LayoutEngine {
             .collect()
     }
 
-
     ///
     /// 主轴尺寸语义（启发式）:
     /// - `> 1.0`  → 固定像素尺寸，不参与剩余空间分配
@@ -465,9 +498,19 @@ impl LayoutEngine {
         let total_gap = gap * (sizes.len().saturating_sub(1) as f32);
         let remaining = (available_main - total_gap).max(0.0);
 
-        let get_main = |s: &(f32, f32)| if direction == Direction::Horizontal { s.0 } else { s.1 };
+        let get_main = |s: &(f32, f32)| {
+            if direction == Direction::Horizontal {
+                s.0
+            } else {
+                s.1
+            }
+        };
         let set_main = |s: &mut (f32, f32), v: f32| {
-            if direction == Direction::Horizontal { s.0 = v; } else { s.1 = v; }
+            if direction == Direction::Horizontal {
+                s.0 = v;
+            } else {
+                s.1 = v;
+            }
         };
 
         let total_fixed: f32 = sizes
@@ -507,6 +550,42 @@ mod tests {
 
     fn s(w: f32, h: f32) -> (f32, f32) {
         (w, h)
+    }
+
+    #[test]
+    fn test_layout_constructors() {
+        // grid()/stack()/absolute() 是文档里公开的写法，必须真的能构造
+        match Layout::grid(3, 2) {
+            Layout::Grid {
+                columns,
+                rows,
+                gap_x,
+                gap_y,
+            } => {
+                assert_eq!((columns, rows), (3, 2));
+                assert_eq!((gap_x, gap_y), (0.0, 0.0));
+            }
+            _ => panic!("grid() 必须构造 Layout::Grid"),
+        }
+
+        // gap() 对 Grid 也必须生效（此前只改 Flex，Grid 静默忽略）
+        match Layout::grid(2, 0).gap(8.0) {
+            Layout::Grid { gap_x, gap_y, .. } => {
+                assert_eq!((gap_x, gap_y), (8.0, 8.0));
+            }
+            _ => panic!(),
+        }
+
+        match Layout::grid(2, 0).gap_xy(4.0, 10.0) {
+            Layout::Grid { gap_x, gap_y, .. } => assert_eq!((gap_x, gap_y), (4.0, 10.0)),
+            _ => panic!(),
+        }
+
+        assert!(matches!(Layout::stack(Align::Center), Layout::Stack { .. }));
+        assert!(matches!(
+            Layout::absolute(0.0, 0.0, 10.0, 10.0),
+            Layout::Absolute { .. }
+        ));
     }
 
     #[test]

@@ -3,6 +3,23 @@ use crate::impl_component_base;
 use crate::renderer::Renderer;
 use crate::text::TextStyle as RenderTextStyle;
 
+/// 按字节上限截断字符串，并保证截断点落在 UTF-8 字符边界上。
+/// 直接用 `String::truncate` 按字节截断中文会 panic。
+fn truncate_utf8(s: &str, max_bytes: usize) -> &str {
+    if s.len() <= max_bytes {
+        return s;
+    }
+    let mut end = 0;
+    for (idx, ch) in s.char_indices() {
+        let next = idx + ch.len_utf8();
+        if next > max_bytes {
+            break;
+        }
+        end = next;
+    }
+    &s[..end]
+}
+
 /// 文本截断方式
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[allow(dead_code)]
@@ -49,7 +66,7 @@ pub struct Label {
 }
 
 impl Label {
-    pub fn new(id: &str, text: &str) -> Self {
+    pub fn new(id: &str, text: impl Into<String>) -> Self {
         use crate::framework::qingcheng;
         let mut base = ComponentBase::new(id).with_size(200.0, 24.0);
         base.style = Style::default()
@@ -58,9 +75,10 @@ impl Label {
             .corner_radius(0.0)
             .padding(Padding::all(0.0));
 
+        let text = text.into();
         let mut label = Self {
             base,
-            text: text.to_string(),
+            text,
             line_height: 1.5,
             max_lines: 0,
             overflow: TextOverflow::None,
@@ -117,6 +135,9 @@ impl Label {
     pub fn with_rect(mut self, x: f32, y: f32, w: f32, h: f32) -> Self {
         self.base.rect = Rect::new(x, y, w, h);
         self.base.relative_rect = Rect::new(x, y, w, h);
+        if w > 0.0 || h > 0.0 {
+            self.base.size = crate::framework::Size::new(w, h);
+        }
         self.cache_dirty = true;
         self
     }
@@ -182,51 +203,51 @@ impl Label {
         // 按换行符分割
         let raw_lines: Vec<&str> = self.text.split('\n').collect();
 
-            match self.overflow {
-                TextOverflow::Wrap => {
-                    // 自动换行：按容器可用宽度断行（宽度未知时退化为单行）
-                    let usable_w = {
-                        let w = self.base.rect.w;
-                        if w > 1.0 {
-                            (w - self.base.style.padding.left - self.base.style.padding.right).max(1.0)
-                        } else {
-                            f32::MAX
-                        }
-                    };
-                    let font_size = self.base.style.text_style.size;
-                    for line in raw_lines {
-                        if line.is_empty() {
-                            self.cached_lines.push(String::new());
-                            continue;
-                        }
-                        // 字符宽度估算与 size_hint 一致：CJK≈font_size，ASCII≈0.6*font_size
-                        let mut current = String::new();
-                        let mut current_w = 0.0f32;
-                        for ch in line.chars() {
-                            let cw = if (ch as u32) > 127 {
-                                font_size
-                            } else {
-                                font_size * 0.6
-                            };
-                            if current_w + cw > usable_w && !current.is_empty() {
-                                self.cached_lines.push(std::mem::take(&mut current));
-                                current_w = 0.0;
-                            }
-                            current.push(ch);
-                            current_w += cw;
-                        }
-                        self.cached_lines.push(current);
+        match self.overflow {
+            TextOverflow::Wrap => {
+                // 自动换行：按容器可用宽度断行（宽度未知时退化为单行）
+                let usable_w = {
+                    let w = self.base.rect.w;
+                    if w > 1.0 {
+                        (w - self.base.style.padding.left - self.base.style.padding.right).max(1.0)
+                    } else {
+                        f32::MAX
                     }
+                };
+                let font_size = self.base.style.text_style.size;
+                for line in raw_lines {
+                    if line.is_empty() {
+                        self.cached_lines.push(String::new());
+                        continue;
+                    }
+                    // 字符宽度估算与 size_hint 一致：CJK≈font_size，ASCII≈0.6*font_size
+                    let mut current = String::new();
+                    let mut current_w = 0.0f32;
+                    for ch in line.chars() {
+                        let cw = if (ch as u32) > 127 {
+                            font_size
+                        } else {
+                            font_size * 0.6
+                        };
+                        if current_w + cw > usable_w && !current.is_empty() {
+                            self.cached_lines.push(std::mem::take(&mut current));
+                            current_w = 0.0;
+                        }
+                        current.push(ch);
+                        current_w += cw;
+                    }
+                    self.cached_lines.push(current);
                 }
+            }
             TextOverflow::Ellipsis => {
                 // 省略号处理：仅保留第一行并添加省略号
                 if let Some(first) = raw_lines.first() {
                     let mut line = first.to_string();
                     if raw_lines.len() > 1 || line.len() > 50 {
-                        // 简化：如果文本太长，添加省略号
+                        // 简化：如果文本太长，添加省略号。
+                        // 必须按 UTF-8 字符边界截断——直接 truncate(47) 在中文上会 panic。
                         if line.len() > 50 {
-                            line.truncate(47);
-                            line.push_str("...");
+                            line = format!("{}...", truncate_utf8(&line, 47));
                         }
                     }
                     self.cached_lines.push(line);
@@ -243,20 +264,22 @@ impl Label {
         // 限制最大行数
         if self.max_lines > 0 && self.cached_lines.len() > self.max_lines {
             self.cached_lines.truncate(self.max_lines);
-            // 最后一行添加省略号
+            // 最后一行添加省略号（按字符数保留，避免切断 UTF-8）
             if let Some(last) = self.cached_lines.last_mut() {
-                if last.len() > 3 {
-                    last.truncate(last.len() - 3);
+                if last.chars().count() > 3 {
+                    let keep = last.chars().count() - 3;
+                    *last = last.chars().take(keep).collect();
+                } else {
+                    last.clear();
                 }
                 last.push_str("...");
             }
         }
 
         // 记录本次断行宽度（可用宽度），供 update() 判断宽度是否变化
-        self.wrap_width = (self.base.rect.w
-            - self.base.style.padding.left
-            - self.base.style.padding.right)
-            .max(0.0);
+        self.wrap_width =
+            (self.base.rect.w - self.base.style.padding.left - self.base.style.padding.right)
+                .max(0.0);
 
         self.cache_dirty = false;
     }
@@ -471,8 +494,7 @@ mod tests {
 
     #[test]
     fn test_label_with_foreground() {
-        let l = Label::new("lbl1", "Hello")
-            .with_foreground(Rgba::new(1.0, 0.0, 0.0, 1.0));
+        let l = Label::new("lbl1", "Hello").with_foreground(Rgba::new(1.0, 0.0, 0.0, 1.0));
         assert_eq!(l.base.style.foreground.r, 1.0);
     }
 
@@ -509,19 +531,24 @@ mod tests {
     fn test_label_wrap_breaks_long_line() {
         // 窄容器（100px）+ 长文本：Wrap 应断成多行
         let long_text = "清诚 GUI 框架是一个用 Rust 编写的轻量级图形界面库，目标是让每个人都能快速做出自己的小工具。";
-        let mut l = Label::new("wrap1", &long_text)
+        let mut l = Label::new("wrap1", long_text)
             .with_overflow(TextOverflow::Wrap)
             .with_text_size(14.0);
         // 模拟布局赋值后再 update（宽度变化触发重建）
         l.base.rect = Rect::new(0.0, 0.0, 100.0, 0.0);
         l.update(0.0, &[]);
         // 100px 宽、14px 字号：中文每字约 14px，一行约 7 字，44 字应断成 7+ 行
-        assert!(l.cached_lines.len() >= 6, "wrap 应断成多行，实际 {} 行", l.cached_lines.len());
+        assert!(
+            l.cached_lines.len() >= 6,
+            "wrap 应断成多行，实际 {} 行",
+            l.cached_lines.len()
+        );
         // 每行宽度不应超过容器宽度太多（估算口径允许少量误差）
         for line in &l.cached_lines {
-            let w: f32 = line.chars().map(|c| {
-                if (c as u32) > 127 { 14.0 } else { 14.0 * 0.6 }
-            }).sum();
+            let w: f32 = line
+                .chars()
+                .map(|c| if (c as u32) > 127 { 14.0 } else { 14.0 * 0.6 })
+                .sum();
             assert!(w <= 100.0 + 14.0, "行宽 {} 超容器", w);
         }
         // 无字符丢失：所有断行拼接后与原文一致（忽略换行差异）
@@ -540,7 +567,11 @@ mod tests {
         l.base.rect = Rect::new(0.0, 0.0, 100.0, 0.0);
         let hint = l.size_hint();
         // 100px 宽、140 字，应折成 10+ 行，高度显著大于单行
-        assert!(hint.height > 100.0, "wrap 高度应显著增长，实际 {}", hint.height);
+        assert!(
+            hint.height > 100.0,
+            "wrap 高度应显著增长，实际 {}",
+            hint.height
+        );
     }
 
     #[test]

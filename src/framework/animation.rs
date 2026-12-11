@@ -486,14 +486,16 @@ mod tests {
             anim.update(0.05);
         }
 
-        assert!(anim.is_done(), "default animation should complete after 1 play");
+        assert!(
+            anim.is_done(),
+            "default animation should complete after 1 play"
+        );
     }
 
     #[test]
     fn test_animation_infinite_loop() {
         // infinite_loop() 设置 loop_count = None，应无限循环
-        let mut anim = Animation::new(0.0)
-            .infinite_loop();
+        let mut anim = Animation::new(0.0).infinite_loop();
         anim.duration = 0.1;
         anim.set_target(100.0);
 
@@ -509,8 +511,7 @@ mod tests {
     #[test]
     fn test_animation_loop_count() {
         // loop_count(3) 应循环 3 次后完成
-        let mut anim = Animation::new(0.0)
-            .loop_count(3);
+        let mut anim = Animation::new(0.0).loop_count(3);
         anim.duration = 0.1;
         anim.set_target(100.0);
 
@@ -526,9 +527,7 @@ mod tests {
     #[test]
     fn test_animation_yoyo() {
         // yoyo 模式：第一次 0→100，完成后交换，第二次 100→0
-        let mut anim = Animation::new(0.0)
-            .loop_count(2)
-            .yoyo();
+        let mut anim = Animation::new(0.0).loop_count(2).yoyo();
         anim.duration = 0.1;
         anim.set_target(100.0);
 
@@ -537,7 +536,7 @@ mod tests {
         anim.update(0.05);
         // 完成后 handle_completion 已交换 from/to
         assert_eq!(anim.from, 100.0); // 交换后 from=100
-        assert_eq!(anim.to, 0.0);     // 交换后 to=0
+        assert_eq!(anim.to, 0.0); // 交换后 to=0
         assert!(!anim.is_done());
 
         // 第二次循环：100 → 0

@@ -14,7 +14,8 @@
 use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex};
 
-static LOCALES: LazyLock<Mutex<HashMap<String, HashMap<&'static str, &'static str>>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
+static LOCALES: LazyLock<Mutex<HashMap<String, HashMap<&'static str, &'static str>>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
 static CURRENT_LOCALE: LazyLock<Mutex<String>> = LazyLock::new(|| Mutex::new("zh-CN".to_string()));
 
 /// 内置翻译表
@@ -90,7 +91,10 @@ pub fn set_locale(locale: &str) {
 
 /// 获取当前 locale
 pub fn current_locale() -> String {
-    CURRENT_LOCALE.lock().map(|l| l.clone()).unwrap_or_else(|_| "zh-CN".to_string())
+    CURRENT_LOCALE
+        .lock()
+        .map(|l| l.clone())
+        .unwrap_or_else(|_| "zh-CN".to_string())
 }
 
 /// 翻译函数
@@ -100,14 +104,20 @@ pub fn tr(key: &str) -> String {
     let map = LOCALES.lock().unwrap_or_else(|e| e.into_inner());
     if map.is_empty() {
         let builtin = builtin_translations();
-        let locale = CURRENT_LOCALE.lock().map(|l| l.clone()).unwrap_or_else(|_| "zh-CN".to_string());
+        let locale = CURRENT_LOCALE
+            .lock()
+            .map(|l| l.clone())
+            .unwrap_or_else(|_| "zh-CN".to_string());
         if let Some(entries) = builtin.get(&locale) {
             return entries.get(key).copied().unwrap_or(key).to_string();
         }
         return key.to_string();
     }
 
-    let locale = CURRENT_LOCALE.lock().map(|l| l.clone()).unwrap_or_else(|_| "zh-CN".to_string());
+    let locale = CURRENT_LOCALE
+        .lock()
+        .map(|l| l.clone())
+        .unwrap_or_else(|_| "zh-CN".to_string());
     if let Some(entries) = map.get(&locale) {
         return entries.get(key).copied().unwrap_or(key).to_string();
     }

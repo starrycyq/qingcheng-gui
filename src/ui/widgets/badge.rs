@@ -100,6 +100,11 @@ impl Badge {
 }
 
 impl_component_base!(Badge {
+    /// Component trait 钩子：动态改徽标文字（点在 Dot 形态下无意义）
+    fn set_text(&mut self, text: &str) {
+        self.text = text.to_string();
+    }
+
     fn size_hint(&self) -> Size {
         if self.shape == BadgeShape::Dot {
             Size::new(8.0, 8.0)
@@ -124,7 +129,10 @@ impl_component_base!(Badge {
     }
 
     fn render(&self, renderer: &mut Renderer) {
-        let rect = self.base.rect;
+        if !self.base.visible {
+            return;
+        }
+        let rect = self.base.effective_rect();
         if rect.w <= 0.0 || rect.h <= 0.0 {
             return;
         }

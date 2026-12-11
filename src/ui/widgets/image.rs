@@ -119,6 +119,15 @@ impl Image {
     pub fn with_rect(mut self, x: f32, y: f32, w: f32, h: f32) -> Self {
         self.base.rect = Rect::new(x, y, w, h);
         self.base.relative_rect = Rect::new(x, y, w, h);
+        if w > 0.0 || h > 0.0 {
+            self.base.size = crate::framework::Size::new(w, h);
+        }
+        self
+    }
+
+    /// 链式设置尺寸（flex 下 0 表示 auto 拉伸）
+    pub fn with_size(mut self, w: f32, h: f32) -> Self {
+        self.base.size = crate::framework::Size::new(w, h);
         self
     }
 
@@ -196,8 +205,9 @@ impl Component for Image {
     }
 
     fn set_rect(&mut self, rect: Rect) {
+        // 只写绝对坐标；relative_rect 由父容器管理。
+        // 之前把绝对坐标写进 relative_rect，Absolute 布局下会被二次叠加父偏移而漂移。
         self.base.rect = rect;
-        self.base.relative_rect = rect;
     }
 
     fn relative_rect(&self) -> Rect {
@@ -227,7 +237,14 @@ impl Component for Image {
     }
 
     fn size_hint(&self) -> Size {
-        Size::new(self.image_width as f32, self.image_height as f32)
+        // 显式尺寸优先；否则用图片原始像素尺寸。
+        if self.base.size.width > 0.0 || self.base.size.height > 0.0 {
+            return Size::new(self.base.size.width, self.base.size.height);
+        }
+        Size::new(
+            self.image_width.max(1) as f32,
+            self.image_height.max(1) as f32,
+        )
     }
 
     fn update(&mut self, _dt: f32, _events: &[Event]) -> Vec<Action> {
@@ -247,7 +264,7 @@ impl Component for Image {
         // 裁剪区域
         renderer.push_clip(rect.x, rect.y, rect.w, rect.h);
 
-        if dw > 0.0 && dh > 0.0 && self.pixels.len() > 4 {
+        if dw > 0.0 && dh > 0.0 && self.pixels.len() >= 4 {
             // 正常图片渲染
             renderer.draw_image(
                 dx,

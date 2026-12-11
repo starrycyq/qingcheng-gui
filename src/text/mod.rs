@@ -62,8 +62,7 @@ impl FontFamily {
     }
 
     pub fn from_single_file(path: &str) -> Result<Self, String> {
-        let data =
-            std::fs::read(path).map_err(|e| format!("Cannot load font '{path}': {e}"))?;
+        let data = std::fs::read(path).map_err(|e| format!("Cannot load font '{path}': {e}"))?;
         let font = fontdue::Font::from_bytes(data, fontdue::FontSettings::default())
             .map_err(|e| format!("Failed to parse font '{path}': {e}"))?;
         Ok(Self {
@@ -362,8 +361,7 @@ const TEXT_FS: &str = r#"
 impl TextRenderer {
     #[allow(dead_code)]
     pub fn new(gl: Rc<Context>) -> Self {
-        let font_path =
-            find_system_font().unwrap_or_else(default_font_path);
+        let font_path = find_system_font().unwrap_or_else(default_font_path);
         Self::with_font_path(gl, &font_path)
     }
 
@@ -392,18 +390,17 @@ impl TextRenderer {
                 // 尝试加载配套粗体（msyh.ttc → msyhbd.ttc 等命名规律），
                 // 成功则 Bold 样式生效；失败退化为仅 regular
                 let loaded = match find_bold_font(font_path) {
-                    Some(bold_path) => match FontFamily::from_files(
-                        font_path,
-                        Some(&bold_path),
-                        None,
-                        None,
-                    ) {
-                        Ok(f) => f,
-                        Err(e) => {
-                            eprintln!("Font warning: bold load failed ({e}), using regular only");
-                            family
+                    Some(bold_path) => {
+                        match FontFamily::from_files(font_path, Some(&bold_path), None, None) {
+                            Ok(f) => f,
+                            Err(e) => {
+                                eprintln!(
+                                    "Font warning: bold load failed ({e}), using regular only"
+                                );
+                                family
+                            }
                         }
-                    },
+                    }
                     None => family,
                 };
                 fonts.insert(default_font.clone(), loaded);
@@ -765,9 +762,13 @@ impl TextRenderer {
             // 如果有发光效果，先渲染发光
             if let Some(ref glow) = style.glow {
                 self.gl.use_program(Some(self.shader));
+                self.gl.uniform_2_f32(
+                    self.uniforms.resolution.as_ref(),
+                    resolution.0,
+                    resolution.1,
+                );
                 self.gl
-                    .uniform_2_f32(self.uniforms.resolution.as_ref(), resolution.0, resolution.1);
-                self.gl.uniform_1_i32(self.uniforms.use_gradient.as_ref(), 0);
+                    .uniform_1_i32(self.uniforms.use_gradient.as_ref(), 0);
                 self.gl.active_texture(TEXTURE0);
                 self.gl.bind_texture(TEXTURE_2D, Some(texture));
                 self.gl.uniform_1_i32(self.uniforms.texture.as_ref(), 0);
@@ -800,8 +801,11 @@ impl TextRenderer {
             // 如果有描边，先渲染描边（8个方向的偏移）
             if let Some(ref outline) = style.outline {
                 self.gl.use_program(Some(self.shader));
-                self.gl
-                    .uniform_2_f32(self.uniforms.resolution.as_ref(), resolution.0, resolution.1);
+                self.gl.uniform_2_f32(
+                    self.uniforms.resolution.as_ref(),
+                    resolution.0,
+                    resolution.1,
+                );
                 self.gl.uniform_4_f32(
                     self.uniforms.color.as_ref(),
                     outline.color[0],
@@ -831,8 +835,11 @@ impl TextRenderer {
 
             // 渲染主文字
             self.gl.use_program(Some(self.shader));
-            self.gl
-                .uniform_2_f32(self.uniforms.resolution.as_ref(), resolution.0, resolution.1);
+            self.gl.uniform_2_f32(
+                self.uniforms.resolution.as_ref(),
+                resolution.0,
+                resolution.1,
+            );
 
             // 设置渐变参数
             if let Some(ref gradient) = style.gradient {
@@ -882,8 +889,11 @@ impl TextRenderer {
                 let underline_y = y + style.size * 1.2;
                 let underline_thickness = (style.size * 0.08).max(2.0);
                 self.gl.use_program(Some(self.shader));
-                self.gl
-                    .uniform_2_f32(self.uniforms.resolution.as_ref(), resolution.0, resolution.1);
+                self.gl.uniform_2_f32(
+                    self.uniforms.resolution.as_ref(),
+                    resolution.0,
+                    resolution.1,
+                );
                 self.gl.uniform_4_f32(
                     self.uniforms.color.as_ref(),
                     style.underline_color[0],
@@ -936,7 +946,11 @@ impl TextRenderer {
             None => match self.fonts.get(&self.default_font) {
                 Some(f) => f,
                 None => {
-                    log::warn!("Font '{}' not found and default font '{}' not loaded — text will not render", font_family, self.default_font);
+                    log::warn!(
+                        "Font '{}' not found and default font '{}' not loaded — text will not render",
+                        font_family,
+                        self.default_font
+                    );
                     return;
                 }
             },
