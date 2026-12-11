@@ -44,6 +44,21 @@
 //!     });
 //! }
 //! ```
+//!
+//! ## Builder 语义（踩坑总结）
+//! - **回调按值消费 self**（`on_click`/`on_change`/`on_submit`/`on_toggle` 返回新 Self）：
+//!   链式调用回调后不能再改字段——**先设尺寸/样式，再链式回调**：
+//!   `Button::new(...).with_size(120.0, 40.0).on_click(...)` ✅
+//! - 所有交互组件统一提供 `with_size(w, h)`（Button/Input/Checkbox/Select/Slider/…）。
+//!
+//! ## 自定义组件
+//! - 实现 `Component` trait（15 个方法），或用 `impl_component_base!` 宏（prelude 已导出）
+//!   只覆盖差异方法。
+//! - **动态文本**：给 Label 加 `set_text`（Component trait 钩子），外部通过
+//!   `find_component_mut(id)` 改文本。
+//! - **动态列表**：用 `ListView`（add_row + request_add_child/request_remove_child）。
+//! - **页面切换**：用 `NavigationView`（add_page + select_page）。
+//! - **持续刷新**：`has_active_animations` 返回 true 保持 60fps（倒计时/光标闪烁）。
 
 pub mod app;
 pub mod child_ops;
@@ -65,11 +80,13 @@ pub mod prelude {
     pub use crate::error::{QcError, QcResult};
     pub use crate::file_dialog::{open_file, pick_directory, save_file};
     pub use crate::framework::{
-        Action, Align, Animation, Border, Component, ComponentBase, ComponentTree,
+        Action, Align, Animation, Border, Component, ComponentBase, ComponentTree, EventResult,
         Direction, Easing, Event, Interactive, Justify, Key, Layout, LayoutEngine, Margin,
         Modifiers, MouseButton, Padding, Rect, Rgba, Shadow, Size, Stateful, Style, TextAlign,
         TextStyle as CoreTextStyle, qingcheng::{self, Theme},
     };
+    // 自定义组件实现宏（#[macro_export] 在 crate 根，prelude 必须显式导出）
+    pub use crate::impl_component_base;
     pub use crate::i18n::tr;
     pub use crate::renderer::{FrameStats, Renderer};
     pub use crate::text::{

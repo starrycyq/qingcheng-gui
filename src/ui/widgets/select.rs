@@ -81,6 +81,12 @@ impl Select {
         self
     }
 
+    /// 链式设置尺寸（与 Button 一致；回调按值消费 self，须在回调前调用）
+    pub fn with_size(mut self, w: f32, h: f32) -> Self {
+        self.base.size = crate::framework::Size::new(w, h);
+        self
+    }
+
     pub fn with_options(mut self, options: Vec<SelectOption>) -> Self {
         self.options = options;
         self

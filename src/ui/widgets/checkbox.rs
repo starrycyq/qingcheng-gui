@@ -55,6 +55,12 @@ impl Checkbox {
         self
     }
 
+    /// 链式设置尺寸（与 Button 一致；回调按值消费 self，须在回调前调用）
+    pub fn with_size(mut self, w: f32, h: f32) -> Self {
+        self.base.size = Size::new(w, h);
+        self
+    }
+
     pub fn on_toggle<F: Fn(bool) + 'static>(mut self, f: F) -> Self {
         self.on_toggle = Some(Box::new(f));
         self

@@ -26,8 +26,14 @@ pub trait Component {
     /// 动态改文本用：外部通过 find_component_mut(id) 拿到 dyn 引用后调用。
     fn set_text(&mut self, _text: &str) {}
 
-    fn update(&mut self, dt: f32, events: &[Event]) -> Vec<Action>;
-    fn render(&self, renderer: &mut Renderer);
+    /// 更新：动画 + 广播事件处理。默认 no-op——自定义组件按需覆盖。
+    /// 需要接收键盘/IME 事件的组件必须覆盖并转发给子组件（见 dispatch 契约）。
+    fn update(&mut self, _dt: f32, _events: &[Event]) -> Vec<Action> {
+        Vec::new()
+    }
+
+    /// 渲染。默认 no-op——自定义组件按需覆盖（自绘组件必须覆盖）。
+    fn render(&self, _renderer: &mut Renderer) {}
 
     /// 调试渲染：绘制组件边界框和调试信息
     fn debug_render(&self, renderer: &mut Renderer, depth: u32) {
@@ -126,6 +132,11 @@ pub trait Component {
     }
 
     /// 检查组件或其子组件是否有活跃动画
+    ///
+    /// ★ 重绘驱动（踩坑总结）：App 在 about_to_wait 里检查此方法决定是否
+    /// request_redraw——返回 true 保持 60fps 重绘，false 时空闲降帧。
+    /// **需要持续刷新的组件（倒计时、闪烁光标、加载动画）必须在活跃时返回 true**，
+    /// 否则画面冻结（秒数不动）。静态组件返回 false 即可。
     fn has_active_animations(&self) -> bool {
         false
     }
@@ -1272,3 +1283,28 @@ mod tests {
         assert!(!r.stop_bubble);
     }
 }
+
+#[cfg(test)]
+mod macro_export_tests {
+    use crate::prelude::*;
+
+    struct TestWidget {
+        base: ComponentBase,
+    }
+
+    // 验证 impl_component_base 宏经 prelude 可用（子智能体踩坑修复）
+    impl_component_base!(TestWidget {
+        fn size_hint(&self) -> Size {
+            Size::new(100.0, 50.0)
+        }
+    });
+
+    #[test]
+    fn test_macro_via_prelude() {
+        let w = TestWidget { base: ComponentBase::new("tw") };
+        assert_eq!(w.size_hint().width, 100.0);
+    }
+}
+
+
+
